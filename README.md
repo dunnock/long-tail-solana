@@ -1,1 +1,142 @@
-# Long Tail
+# Long Tail: a volatility & risk oracle for long-tail Solana pools
+
+Pyth and Switchboard price the majors. Lending markets, perps, launchpads and LP tools that touch **long-tail
+tokens** also need three things nobody publishes for them:
+
+1. **How far can this token move?** Calibrated volatility forecasts for 1 h, 24 h and 7 d.
+2. **Is the liquidity real?** Reserve, slippage at size, and a check that the pool is a market at all.
+3. **What can go wrong with the token?** Mint/freeze authority, holder concentration, honeypot, GeckoTerminal score.
+
+Long Tail computes these from **CoinGecko onchain data**, proves the numbers out of sample, turns them into a
+**collateral haircut and a risk tier**, and **publishes them to a Solana program** that any other program can read.
+Access to the live API is a **SOL subscription held in a PDA**, so no bot custody and no payment matching.
+
+Track: **Trading & Financial Markets** ("are the numbers right, and is the risk handled?").
+
+| | |
+|---|---|
+| ![Risk feed](docs/screenshots/1-risk-feed.png) | ![Pool detail](docs/screenshots/2-pool-detail.png) |
+| ![Calibration](docs/screenshots/3-calibration.png) | ![Onchain](docs/screenshots/4-onchain.png) |
+
+## What we found (and why it matters)
+
+- **301 of the 399 pools** CoinGecko's megafilter returns for "Solana, older than 45 days, reserve ≥ $100k" are
+  **phantom**: 298 of them are Raydium concentrated-liquidity pools of impostor tokens (named BNB, BGB, WLD, DOT,
+  ATOM, …) whose "reserve" equals the token's whole FDV (up to $15 B), with a median of 12 trades and ~$89k of
+  volume. A risk feed that trusts the listed reserve would accept them as blue chips. Long Tail flags them
+  (`phantom_reserve`: reserve ≥ 90% of FDV, or > $1M reserve with < 50 trades a day) and puts them in tier D.
+- **Range-based estimators overstate DEX volatility 3–4×.** Parkinson and Garman-Klass use the hourly high/low; on
+  AMM pools those extremes are set by single trades (sandwiches, big swaps that revert). Out of sample their
+  variance is 3.1× and 3.9× the realised one (24 h). On a simulated random walk the same code is unbiased
+  (`engine/tests`), so it is the data, not a bug. The feed uses EWMA on close-to-close returns.
+- **Tails are fat.** A Gaussian ±2.576σ band holds 97.4% of 24 h moves instead of 99%. The tail multiplier
+  k99 = 3.30σ is set on the design period and holds 98.7% out of sample; it, not a normal quantile, sizes the haircut.
+
+### Calibration (hold-out, 85 pools, per-pool 60/40 time split)
+
+| Horizon | Model (picked on design) | ±1.96σ hit (95%) | ±k99σ hit (99%) | mean RV / mean F | pools where it beats naive | DM t vs naive (Holm p) |
+|---|---|---|---|---|---|---|
+| 1 h | EWMA λ=0.94 | 93.9% | 99.0% (k99=3.77) | 1.00 | 95% | −1.04 (0.99) |
+| 24 h | EWMA λ=0.99 | 95.0% | 98.7% (k99=3.30) | 1.01 | 88% | −2.10 (0.33) |
+| 7 d | EWMA λ=0.998 | 94.7% | 98.8% (k99=3.55) | 0.37 | 71% | −2.08 (0.33) |
+
+Honest reading: band coverage is close to target at every horizon and the 1 h / 24 h forecasts are unbiased on
+average. EWMA beats the naive close-to-close baseline in most pools, but after Holm adjustment over the 9 tests the
+pooled difference is **not significant at 5%**. The 7 d forecasts over-forecast on average (a few pools with extreme
+early volatility dominate the mean; the median ratio is 0.79). The panel holds pools that are still liquid today, so
+rug pulls are under-represented and k99 is probably optimistic for brand-new tokens. Full protocol on the
+Calibration page and in `engine/longtail/calibrate.py`.
+
+## How CoinGecko is used
+
+All market data comes from the CoinGecko API (GeckoTerminal onchain endpoints), Analyst-level key:
+
+| Endpoint | Used for |
+|---|---|
+| `GET /onchain/pools/megafilter` (sorted by tx count and by volume) | the pool universe: Solana pools older than 45 days, reserve ≥ $100k |
+| `GET /onchain/networks/solana/tokens/{mint}/pools` | the top pool of curated long-tail tokens (BONK, WIF, POPCAT, JUP, …) |
+| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` (paged with `before_timestamp`) | up to 8,000 hourly bars per pool: the vol models and the calibration |
+| `GET /onchain/networks/solana/pools/{pool}` | reserve, 24 h volume, trades, FDV: slippage, wash and phantom checks |
+| `GET /onchain/networks/solana/tokens/{mint}/info` | `gt_score`, mint/freeze authority, honeypot, holder distribution, dev holding, CoinGecko listing |
+
+A full engine run uses ~700 calls (cached on disk; closed history pages are cached forever). The live API
+(`POST /api/vol/<pool>`) calls OHLCV + pool + token info for one pool. The key stays on the server.
+Everything shown is **derived analytics**; we do not redistribute raw CoinGecko data. Attribution is in the app footer.
+
+## How Solana is used
+
+Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **devnet**:
+`HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt`
+
+| Instruction | What it does |
+|---|---|
+| `initialize(price_per_day, publisher)` | creates the `Config` PDA (`["config"]`), which also holds subscription income |
+| `subscribe(days)` | user pays `days × price` SOL into the Config PDA; `Subscription` PDA (`["sub", user]`) gets `expires_at` (extends an active one) |
+| `publish(pool, values)` | publisher writes a `VolFeed` PDA (`["feed", pool]`): σ 1h/24h/7d (bps), haircut, k99, tier, model, risk-flag bits, reserve, timestamp |
+| `quote(pool, collateral_value)` | reference consumer: refuses stale (> 3 h) or tier-D feeds, returns `value × (1 − haircut)` as return data |
+| `withdraw(amount)`, `set_config` | authority only; withdraw keeps the Config rent-exempt |
+
+- **Wallets**: the Next.js app uses Solana wallet-adapter (Phantom, Solflare, Backpack, … via Wallet Standard)
+  to subscribe and to sign API requests.
+- **Payments**: the subscription is a program instruction; anyone can verify it onchain.
+- **API auth**: the client signs `Long Tail API\npool:<pool>\nts:<unix>`; the server verifies the ed25519 signature
+  and reads the wallet's `Subscription` PDA. 401 bad signature, 402 no active subscription.
+- **Composability**: any program can take a `VolFeed` account as input (seeds `["feed", pool]`); see `/onchain`.
+
+Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the
+consumer rejects stale data, and every number can be recomputed from CoinGecko data with this repo.
+
+## Run it end to end
+
+Prerequisites: Python ≥ 3.12 with [uv](https://docs.astral.sh/uv/), Node ≥ 20, and for the program the
+[Solana CLI](https://docs.anza.xyz/cli/install) + [Anchor](https://www.anchor-lang.com/docs/installation) 1.2.
+
+```bash
+git clone <this repo> long-tail && cd long-tail
+cp app/.env.example app/.env.local          # put your CoinGecko key in COINGECKO_API_KEY
+
+# 1) engine: universe, history, calibration, snapshot -> app/public/data
+cd engine && uv sync
+export COINGECKO_API_KEY=...                  # or ~/.config/coingecko/key.env
+uv run longtail run                           # ~700 API calls, ~5 min; `uv run longtail calibrate` reuses the cache
+uv run python -m pytest -q                    # 6 tests (estimators on simulated paths, no look-ahead, rules)
+
+# 2) app: UI + API (uses the devnet program by default)
+cd ../app && npm ci
+npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth
+npm run dev                                   # http://localhost:3000
+
+# 3) program (optional: it is already on devnet)
+cd ../program && anchor build && cargo test   # LiteSVM tests: subscribe, publish, quote, withdraw
+solana program deploy target/deploy/vol_oracle.so --program-id target/deploy/vol_oracle-keypair.json
+cd ../app && npm run init-oracle              # creates the Config PDA (AUTHORITY_KEYPAIR, PUBLISHER)
+npm run publish-feeds                         # writes the top real pools (+3 phantom examples) to VolFeed PDAs
+
+# subscribe + call the gated API from the command line
+DAYS=7 npm run subscribe                      # KEYPAIR=~/.config/solana/id.json
+API=http://localhost:3000 npm run api-client -- <pool address>
+```
+
+To run against a local validator instead: `solana-test-validator`, deploy as above with `-u localhost`, and set
+`NEXT_PUBLIC_RPC_URL=http://127.0.0.1:8899` for the app and scripts.
+
+## Repository
+
+```
+engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), CLI
+program/  Anchor program vol_oracle + LiteSVM tests
+app/      Next.js 16: pages (risk feed, pool, calibration, onchain, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client)
+```
+
+The TypeScript port of the estimators and risk rules (`app/lib/vol.ts`, `app/lib/risk.ts`) serves the live API; a
+parity test checks it against the Python engine on real and simulated bars.
+
+## Limits
+
+- Centralised publisher (see above); devnet only.
+- Slippage uses a constant-product formula on the listed reserve: conservative for concentrated-liquidity pools,
+  and meaningless when the reserve itself is phantom (hence the flag).
+- Survivorship: the calibration universe is selected on today's liquidity.
+- Risk thresholds (tiers, 80% concentration, 20× turnover) are judgement calls, documented in `engine/longtail/risk.py`.
+
+Data: [CoinGecko API](https://www.coingecko.com/en/api). Not investment advice.
