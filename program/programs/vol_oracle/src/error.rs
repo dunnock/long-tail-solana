@@ -1,0 +1,23 @@
+use anchor_lang::prelude::*;
+
+#[error_code]
+pub enum OracleError {
+    #[msg("Only the config authority can do this")]
+    Unauthorized,
+    #[msg("Only the configured publisher can publish feeds")]
+    NotPublisher,
+    #[msg("Days must be between 1 and 366")]
+    BadDays,
+    #[msg("Arithmetic overflow")]
+    Overflow,
+    #[msg("Haircut must be <= 10000 bps and tier <= 3")]
+    BadFeedValue,
+    #[msg("Withdrawal would leave the treasury below rent exemption")]
+    InsufficientFunds,
+    #[msg("Vol feed is stale")]
+    StaleFeed,
+    #[msg("Pool is tier D: not accepted as collateral")]
+    TierD,
+    #[msg("Feed account does not match the pool")]
+    WrongFeed,
+}
