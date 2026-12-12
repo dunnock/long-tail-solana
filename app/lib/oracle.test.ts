@@ -13,14 +13,14 @@ const pk = () => Keypair.generate().publicKey;
 test("instruction encodings match Anchor", () => {
   assert.deepEqual(encodeSubscribe(7), ix.encode("subscribe", { days: 7 }));
   const pub = pk();
-  assert.deepEqual(encodeInitialize(10_000_000n, pub), ix.encode("initialize", { price_per_day: new BN(10_000_000), publisher: pub }));
+  assert.deepEqual(encodeInitialize(BigInt(10_000_000), pub), ix.encode("initialize", { price_per_day: new BN(10_000_000), publisher: pub }));
   const pool = pk();
-  assert.deepEqual(encodeQuote(pool, 123_456_789n), ix.encode("quote", { pool, collateral_value: new BN(123_456_789) }));
-  assert.deepEqual(encodeWithdraw(5n), ix.encode("withdraw", { amount: new BN(5) }));
+  assert.deepEqual(encodeQuote(pool, BigInt(123_456_789)), ix.encode("quote", { pool, collateral_value: new BN(123_456_789) }));
+  assert.deepEqual(encodeWithdraw(BigInt(5)), ix.encode("withdraw", { amount: new BN(5) }));
   const base = pk();
   const v = { sigma_1h_bps: 120, sigma_24h_bps: 650, sigma_7d_bps: 1700, haircut_bps: 2300, k99_x100: 333, tier: 1, model: 0, flags: 0b1000100001 };
   assert.deepEqual(
-    encodePublish(pool, { base_mint: base, ...v, reserve_usd: 1_500_000n }),
+    encodePublish(pool, { base_mint: base, ...v, reserve_usd: BigInt(1_500_000) }),
     ix.encode("publish", { pool, values: { base_mint: base, ...v, reserve_usd: new BN(1_500_000) } }),
   );
 });

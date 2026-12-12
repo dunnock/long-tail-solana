@@ -5,10 +5,10 @@ Every flag is a plain rule on a CoinGecko field so a reader can check it by hand
 from __future__ import annotations
 
 FLAG_BITS = {  # bit positions, mirrored in the onchain VolFeed.flags (u16)
-    "mint_authority": 0,      # token can still be minted
-    "freeze_authority": 1,    # holders can be frozen
+    "mint_authority": 0,      # token can still be minted, and CoinGecko does not list it (no coin id)
+    "freeze_authority": 1,    # holders can be frozen, and CoinGecko does not list it
     "honeypot": 2,            # CoinGecko says is_honeypot == yes
-    "concentrated": 3,        # top-10 holders own > 50% of supply
+    "concentrated": 3,        # top-10 holders own > 80% of supply (top quartile of the real pools)
     "wash_volume": 4,         # 24h volume > 20x reserve (or reserve ~ 0): volume is not backed by liquidity
     "thin": 5,                # reserve < $50k
     "low_gt_score": 6,        # GeckoTerminal score < 30
@@ -16,9 +16,12 @@ FLAG_BITS = {  # bit positions, mirrored in the onchain VolFeed.flags (u16)
     "dev_holding": 8,         # developer wallet holds > 5%
     "phantom_reserve": 9,     # reserve >= 90% of the token's FDV, or > $1M reserve with < 50 trades a day:
                               # the pool's own price values (most of) the supply; liquidity is not real
+    "issuer_mint": 10,        # mint authority live on a CoinGecko-listed token (bridge, DAO, RWA issuer): a warning
+    "issuer_freeze": 11,      # freeze authority live on a CoinGecko-listed token (e.g. regulated stables, RWAs)
 }
 CRITICAL = {"mint_authority", "freeze_authority", "honeypot", "wash_volume", "phantom_reserve"}
 TURNOVER_MAX = 20.0
+CONCENTRATED_TOP10_PCT = 80.0
 THIN_USD = 50_000.0
 
 
@@ -60,11 +63,15 @@ def pool_flags(pool: dict, info: dict | None, age_days: float | None) -> dict:
         top10 = _f(dist.get("top_10"))
         gt = _f(info.get("gt_score"))
         dev = _f(info.get("developer_holding_percentage"))
+        listed = bool(info.get("coingecko_coin_id"))
+        mint, freeze = info.get("mint_authority") == "yes", info.get("freeze_authority") == "yes"
         flags.update({
-            "mint_authority": info.get("mint_authority") == "yes",
-            "freeze_authority": info.get("freeze_authority") == "yes",
+            "mint_authority": mint and not listed,
+            "freeze_authority": freeze and not listed,
+            "issuer_mint": mint and listed,
+            "issuer_freeze": freeze and listed,
             "honeypot": info.get("is_honeypot") == "yes",
-            "concentrated": top10 is not None and top10 > 50,
+            "concentrated": top10 is not None and top10 > CONCENTRATED_TOP10_PCT,
             "low_gt_score": gt is not None and gt < 30,
             "dev_holding": dev is not None and dev > 5,
         })
@@ -73,6 +80,7 @@ def pool_flags(pool: dict, info: dict | None, age_days: float | None) -> dict:
             "top10_pct": top10, "holders": (info.get("holders") or {}).get("count"),
             "mint_authority": info.get("mint_authority"), "freeze_authority": info.get("freeze_authority"),
             "is_honeypot": info.get("is_honeypot"), "dev_holding_pct": dev,
+            "coingecko_coin_id": info.get("coingecko_coin_id"),
         })
     return {"flags": flags, "details": details}
 

@@ -45,8 +45,8 @@ for c in cases:
 
 pool = {"reserve_in_usd": "2500000", "fdv_usd": "40000000", "volume_usd": {"h24": "800000"},
         "transactions": {"h24": {"buys": 700, "sells": 650}}}
-info = {"mint_authority": "no", "freeze_authority": "yes", "is_honeypot": "no", "gt_score": 25.0,
-        "developer_holding_percentage": "7.5", "holders": {"count": 1000, "distribution_percentage": {"top_10": "55"}}}
+info = {"mint_authority": "yes", "freeze_authority": "yes", "coingecko_coin_id": "some-coin", "is_honeypot": "no", "gt_score": 25.0,
+        "developer_holding_percentage": "7.5", "holders": {"count": 1000, "distribution_percentage": {"top_10": "85"}}}
 rf = risk.pool_flags(pool, info, 3.0)
 risk_case = {"pool": pool, "info": info, "age_days": 3.0, "flags": rf["flags"], "mask": risk.flags_mask(rf["flags"]),
              "haircut": risk.haircut(0.08, 3.4, 2_500_000, 10_000), "tier": risk.tier(0.08, 2_500_000, rf["flags"])}

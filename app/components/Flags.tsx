@@ -6,7 +6,7 @@ export function Tier({ t, big }: { t: string; big?: boolean }) {
 
 export const TIER_TEXT: Record<string, string> = {
   A: "A: σ24h < 5% and reserve ≥ $1M, no critical flag",
-  B: "B: σ24h < 10%, reserve ≥ $250k, not concentrated",
+  B: "B: σ24h < 10%, reserve ≥ $250k, top-10 ≤ 80%",
   C: "C: σ24h < 25%, reserve ≥ $50k",
   D: "D: critical flag, or too volatile / too thin: do not accept as collateral",
 };

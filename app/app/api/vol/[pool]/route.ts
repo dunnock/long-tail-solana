@@ -57,7 +57,7 @@ export async function POST(req: Request, { params }: Ctx) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const info = mint ? await cg<any>(`/onchain/networks/solana/tokens/${mint}/info`, {}, 6 * 3600).then((d) => d.data.attributes).catch(() => null) : null;
   const lastClosed = Math.floor(now / 3600) * 3600 - 3600;
-  const bars = toBars(await hourlyRows(pool, 2), lastClosed).filter((b) => b.t <= lastClosed);
+  const bars = toBars(await hourlyRows(pool, 3), lastClosed).filter((b) => b.t <= lastClosed);
   const sigmaByModel = latestSigma(bars);
   const calib = await calibration();
   const model = (hz: Horizon) => (calib?.horizons?.[hz]?.picked_model ?? "ewma") as "ewma";

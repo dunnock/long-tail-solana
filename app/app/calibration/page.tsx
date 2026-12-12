@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { CartesianGrid, Legend, Line, ResponsiveContainer, Scatter, ComposedChart, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Legend, Line, ResponsiveContainer, ComposedChart, Tooltip, XAxis, YAxis } from "recharts";
 import { pct, fixed } from "@/lib/format";
 
 type M = { qlike: number; mse_var: number; bias_ratio: number; median_rv_over_f: number; hit95: number; hit99: number; q99_absz: number; hit99_k99?: number; pool_win_share_vs_cc?: number };
@@ -63,8 +63,7 @@ export default function Calibration() {
                 <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} formatter={(v) => `${Number(v).toFixed(2)}%`} labelFormatter={(v) => `forecast ${Number(v).toFixed(2)}%`} />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Line data={diag} dataKey="d" stroke="#8b98a9" strokeDasharray="4 4" dot={false} name="perfect" isAnimationActive={false} />
-                <Line dataKey="r" stroke="#5ec8a0" strokeWidth={2} name={`${NAMES[h.picked_model]} (realised)`} isAnimationActive={false} />
-                <Scatter dataKey="r" fill="#5ec8a0" name="" legendType="none" />
+                <Line dataKey="r" stroke="#5ec8a0" strokeWidth={2} dot={{ r: 3, fill: "#5ec8a0" }} name={`${NAMES[h.picked_model]} (realised)`} isAnimationActive={false} />
               </ComposedChart>
             </ResponsiveContainer>
           </div>

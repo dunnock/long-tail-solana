@@ -10,7 +10,8 @@
     "test": "tsx --test lib/*.test.ts",
     "init-oracle": "tsx scripts/init.ts",
     "publish-feeds": "tsx scripts/publish.ts",
-    "api-client": "tsx scripts/api-client.ts"
+    "api-client": "tsx scripts/api-client.ts",
+    "subscribe": "tsx scripts/subscribe.ts"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",

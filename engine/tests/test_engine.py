@@ -67,12 +67,17 @@ def test_flags_and_haircut():
     wash = {"reserve_in_usd": "0.5", "fdv_usd": "1000", "volume_usd": {"h24": "2000000"},
             "transactions": {"h24": {"buys": 9000, "sells": 9000}}}
     assert risk.pool_flags(wash, None, 1)["flags"]["wash_volume"]
-    info = {"mint_authority": "yes", "freeze_authority": "no", "holders": {"distribution_percentage": {"top_10": "70"}}}
+    info = {"mint_authority": "yes", "freeze_authority": "no", "holders": {"distribution_percentage": {"top_10": "85"}}}
     good = {"reserve_in_usd": "3000000", "fdv_usd": "90000000", "volume_usd": {"h24": "900000"},
             "transactions": {"h24": {"buys": 900, "sells": 900}}}
     rf = risk.pool_flags(good, info, 300)["flags"]
     assert rf["mint_authority"] and rf["concentrated"]
     assert risk.flags_mask(rf) & (1 << risk.FLAG_BITS["mint_authority"])
+    assert risk.tier(0.03, 3_000_000, rf) == "D"
+    # the same authority on a CoinGecko-listed token (bridge / DAO) is a warning, not a veto
+    listed = risk.pool_flags(good, {**info, "coingecko_coin_id": "orca"}, 300)["flags"]
+    assert listed["issuer_mint"] and not listed["mint_authority"]
+    assert risk.tier(0.03, 3_000_000, listed) == "A"
     # haircut: 99% move + slippage of $10k into $3M CPMM
     hc = risk.haircut(0.05, 3.3, 3_000_000, 10_000)
     assert math.isclose(hc, 1 - math.exp(-0.165) + 10_000 / 1_510_000, rel_tol=1e-9)
