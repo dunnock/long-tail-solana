@@ -20,7 +20,7 @@ Track: **Trading & Financial Markets** ("are the numbers right, and is the risk 
 
 ## What we found (and why it matters)
 
-- **301 of the 399 pools** CoinGecko's megafilter returns for "Solana, older than 45 days, reserve ≥ $100k" are
+- **301 of the 399 pools** in our screen (CoinGecko megafilter: Solana, older than 45 days, reserve ≥ $100k) are
   **phantom**: 298 of them are Raydium concentrated-liquidity pools of impostor tokens (named BNB, BGB, WLD, DOT,
   ATOM, …) whose "reserve" equals the token's whole FDV (up to $15 B), with a median of 12 trades and ~$89k of
   volume. A risk feed that trusts the listed reserve would accept them as blue chips. Long Tail flags them
