@@ -26,7 +26,7 @@ def _num(x):
     if x is None:
         return None
     if isinstance(x, (float, np.floating)):
-        return None if not math.isfinite(x) else round(float(x), 8)
+        return None if not math.isfinite(x) else float(f"{float(x):.6g}")
     return x
 
 
@@ -98,7 +98,7 @@ def main(argv=None):
     cg = CoinGecko()
     t0 = time.time()
 
-    upath = a.out / "universe.json"
+    upath = history.BARS_DIR.parent / "universe.json"
     if a.cmd == "run" or not upath.exists():
         pools = universe.build(cg, pages=a.pages)[: a.max_pools]
         write(upath, pools)
@@ -128,7 +128,11 @@ def main(argv=None):
         print(f"  {hz}: pick={r['picked_model']} k99={r['k99_design']:.2f} "
               + " ".join(f"{m}:{r['holdout']['models'][m]['qlike']:.3f}" for m in MODELS))
 
-    recs = []
+    pools_dir = a.out / "pools"
+    pools_dir.mkdir(parents=True, exist_ok=True)
+    for old in pools_dir.glob("*.json"):  # the directory mirrors the current snapshot only
+        old.unlink()
+    recs, flagged_details = [], 0
     for p in pools:
         df = frames[p["address"]]
         if len(df) < 24 * 8:
@@ -140,7 +144,10 @@ def main(argv=None):
             info = None
         rec, detail = pool_record(p, df, info, calib, a.size_usd)
         recs.append(rec)
-        write(a.out / "pools" / f"{p['address']}.json", detail)
+        phantom = rec["flags"].get("phantom_reserve") or rec["flags"].get("wash_volume")
+        if not phantom or flagged_details < 20:  # keep the site small: charts for real pools + a few examples
+            flagged_details += bool(phantom)
+            write(pools_dir / f"{p['address']}.json", detail)
     write(a.out / "snapshot.json", {"generated_at": int(time.time()), "pools": recs,
                                     "flag_bits": risk.FLAG_BITS,
                                     "attribution": "Data: CoinGecko API (GeckoTerminal onchain data)"})

@@ -1,0 +1,152 @@
+// Read/write helpers for the vol_oracle program (browser and server).
+// A small hand-written Borsh codec keeps the Anchor TS client (Node-only bits) out of the browser bundle;
+// lib/oracle.test.ts checks every layout against Anchor's own coder and the IDL.
+import { Buffer } from "buffer";
+import bs58 from "bs58";
+import { Connection, PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import idlJson from "./idl/vol_oracle.json";
+import { PROGRAM_ID, RPC_URL } from "./config";
+
+type IdlItem = { name: string; discriminator: number[] };
+const IDL = idlJson as unknown as { instructions: IdlItem[]; accounts: IdlItem[] };
+const disc = (list: IdlItem[], name: string) => Uint8Array.from(list.find((x) => x.name === name)!.discriminator);
+export const IX_DISC = Object.fromEntries(IDL.instructions.map((i) => [i.name, disc(IDL.instructions, i.name)]));
+export const ACC_DISC = Object.fromEntries(IDL.accounts.map((a) => [a.name, disc(IDL.accounts, a.name)]));
+
+export const programId = new PublicKey(PROGRAM_ID);
+export const configPda = () => PublicKey.findProgramAddressSync([Buffer.from("config")], programId)[0];
+export const subPda = (user: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from("sub"), user.toBuffer()], programId)[0];
+export const feedPda = (pool: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from("feed"), pool.toBuffer()], programId)[0];
+export const connection = (url = RPC_URL) => new Connection(url, "confirmed");
+
+// ---- Borsh writer / reader ------------------------------------------------------------
+class W {
+  private parts: Uint8Array[] = [];
+  bytes(b: Uint8Array) { this.parts.push(b); return this; }
+  private num(n: number, size: number, f: (v: DataView) => void) { const b = new Uint8Array(size); f(new DataView(b.buffer)); return this.bytes(b); }
+  u8(v: number) { return this.num(v, 1, (d) => d.setUint8(0, v)); }
+  u16(v: number) { return this.num(v, 2, (d) => d.setUint16(0, v, true)); }
+  u32(v: number) { return this.num(v, 4, (d) => d.setUint32(0, v, true)); }
+  u64(v: bigint | number) { return this.num(0, 8, (d) => d.setBigUint64(0, BigInt(v), true)); }
+  pk(p: PublicKey) { return this.bytes(p.toBytes()); }
+  done() { return Buffer.concat(this.parts.map((p) => Buffer.from(p))); }
+}
+
+class R {
+  private o = 8; // skip discriminator
+  private d: DataView;
+  constructor(private b: Uint8Array) { this.d = new DataView(b.buffer, b.byteOffset, b.byteLength); }
+  u8() { return this.d.getUint8(this.o++); }
+  u16() { const v = this.d.getUint16(this.o, true); this.o += 2; return v; }
+  u32() { const v = this.d.getUint32(this.o, true); this.o += 4; return v; }
+  u64() { const v = this.d.getBigUint64(this.o, true); this.o += 8; return Number(v); }
+  i64() { const v = this.d.getBigInt64(this.o, true); this.o += 8; return Number(v); }
+  pk() { const v = new PublicKey(this.b.slice(this.o, this.o + 32)); this.o += 32; return v.toBase58(); }
+}
+
+const checkDisc = (data: Uint8Array, name: string) => {
+  const want = ACC_DISC[name];
+  if (data.length < 8 || want.some((x, i) => data[i] !== x)) throw new Error(`not a ${name} account`);
+};
+
+// ---- accounts ----------------------------------------------------------------------------
+export type ConfigAcc = { authority: string; publisher: string; pricePerDay: number; totalDaysSold: number; feeds: number; lamports: number };
+export type SubAcc = { user: string; expiresAt: number; totalPaid: number };
+export type FeedAcc = {
+  pool: string; baseMint: string; sigma1hBps: number; sigma24hBps: number; sigma7dBps: number;
+  haircutBps: number; k99X100: number; tier: number; model: number; flags: number; reserveUsd: number;
+  updatedAt: number; slot: number; updates: number;
+};
+
+export function decodeConfig(data: Uint8Array, lamports = 0): ConfigAcc {
+  checkDisc(data, "Config");
+  const r = new R(data);
+  return { authority: r.pk(), publisher: r.pk(), pricePerDay: r.u64(), totalDaysSold: r.u64(), feeds: r.u32(), lamports };
+}
+
+export function decodeSubscription(data: Uint8Array): SubAcc {
+  checkDisc(data, "Subscription");
+  const r = new R(data);
+  return { user: r.pk(), expiresAt: r.i64(), totalPaid: r.u64() };
+}
+
+export function decodeFeed(data: Uint8Array): FeedAcc {
+  checkDisc(data, "VolFeed");
+  const r = new R(data);
+  return {
+    pool: r.pk(), baseMint: r.pk(), sigma1hBps: r.u32(), sigma24hBps: r.u32(), sigma7dBps: r.u32(),
+    haircutBps: r.u16(), k99X100: r.u16(), tier: r.u8(), model: r.u8(), flags: r.u16(), reserveUsd: r.u64(),
+    updatedAt: r.i64(), slot: r.u64(), updates: r.u32(),
+  };
+}
+
+export async function fetchConfig(conn = connection()): Promise<ConfigAcc | null> {
+  const info = await conn.getAccountInfo(configPda());
+  return info ? decodeConfig(info.data, info.lamports) : null;
+}
+
+export async function fetchSubscription(user: PublicKey, conn = connection()): Promise<SubAcc | null> {
+  const info = await conn.getAccountInfo(subPda(user));
+  return info ? decodeSubscription(info.data) : null;
+}
+
+export async function fetchFeed(pool: PublicKey, conn = connection()): Promise<FeedAcc | null> {
+  const info = await conn.getAccountInfo(feedPda(pool));
+  return info ? decodeFeed(info.data) : null;
+}
+
+export async function fetchAllFeeds(conn = connection()): Promise<FeedAcc[]> {
+  const res = await conn.getProgramAccounts(programId, {
+    filters: [{ memcmp: { offset: 0, bytes: bs58.encode(ACC_DISC.VolFeed) } }],
+  });
+  return res.map((r) => decodeFeed(r.account.data));
+}
+
+// ---- instructions ------------------------------------------------------------------------
+export type FeedValues = {
+  base_mint: PublicKey; sigma_1h_bps: number; sigma_24h_bps: number; sigma_7d_bps: number; haircut_bps: number;
+  k99_x100: number; tier: number; model: number; flags: number; reserve_usd: bigint;
+};
+
+export const encodeSubscribe = (days: number) => new W().bytes(IX_DISC.subscribe).u16(days).done();
+export const encodeInitialize = (pricePerDay: bigint, publisher: PublicKey) =>
+  new W().bytes(IX_DISC.initialize).u64(pricePerDay).pk(publisher).done();
+export const encodeQuote = (pool: PublicKey, value: bigint) => new W().bytes(IX_DISC.quote).pk(pool).u64(value).done();
+export const encodeWithdraw = (amount: bigint) => new W().bytes(IX_DISC.withdraw).u64(amount).done();
+export const encodePublish = (pool: PublicKey, v: FeedValues) =>
+  new W().bytes(IX_DISC.publish).pk(pool).pk(v.base_mint).u32(v.sigma_1h_bps).u32(v.sigma_24h_bps).u32(v.sigma_7d_bps)
+    .u16(v.haircut_bps).u16(v.k99_x100).u8(v.tier).u8(v.model).u16(v.flags).u64(v.reserve_usd).done();
+
+const sys = { pubkey: SystemProgram.programId, isSigner: false, isWritable: false };
+
+export const subscribeIx = (user: PublicKey, days: number) => new TransactionInstruction({
+  programId, data: encodeSubscribe(days),
+  keys: [
+    { pubkey: user, isSigner: true, isWritable: true },
+    { pubkey: configPda(), isSigner: false, isWritable: true },
+    { pubkey: subPda(user), isSigner: false, isWritable: true }, sys,
+  ],
+});
+
+export const publishIx = (publisher: PublicKey, pool: PublicKey, v: FeedValues) => new TransactionInstruction({
+  programId, data: encodePublish(pool, v),
+  keys: [
+    { pubkey: publisher, isSigner: true, isWritable: true },
+    { pubkey: configPda(), isSigner: false, isWritable: true },
+    { pubkey: feedPda(pool), isSigner: false, isWritable: true }, sys,
+  ],
+});
+
+export const initializeIx = (authority: PublicKey, pricePerDay: bigint, publisher: PublicKey) => new TransactionInstruction({
+  programId, data: encodeInitialize(pricePerDay, publisher),
+  keys: [{ pubkey: authority, isSigner: true, isWritable: true }, { pubkey: configPda(), isSigner: false, isWritable: true }, sys],
+});
+
+export const quoteIx = (pool: PublicKey, value: bigint) => new TransactionInstruction({
+  programId, data: encodeQuote(pool, value), keys: [{ pubkey: feedPda(pool), isSigner: false, isWritable: false }],
+});
+
+export const TIERS = ["A", "B", "C", "D"] as const;
+export const MODEL_IDS: Record<string, number> = { ewma: 0, cc: 1, park: 2, gk: 3 };

@@ -1,0 +1,106 @@
+"use client";
+import { useEffect, useState } from "react";
+import { LAMPORTS_PER_SOL, Transaction } from "@solana/web3.js";
+import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { fetchConfig, subscribeIx, subPda, configPda, type ConfigAcc } from "@/lib/oracle";
+import { explorer, PROGRAM_ID } from "@/lib/config";
+import { useSubscription } from "@/components/useSubscription";
+
+export default function Subscribe() {
+  const { connection } = useConnection();
+  const { publicKey, sendTransaction } = useWallet();
+  const { sub, active, refresh } = useSubscription();
+  const [cfg, setCfg] = useState<ConfigAcc | null | undefined>(undefined);
+  const [days, setDays] = useState(7);
+  const [busy, setBusy] = useState(false);
+  const [sig, setSig] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => { fetchConfig(connection).then(setCfg).catch(() => setCfg(null)); }, [connection]);
+  const cost = cfg ? (cfg.pricePerDay * days) / LAMPORTS_PER_SOL : null;
+
+  async function pay() {
+    if (!publicKey) return;
+    setBusy(true); setErr(null); setSig(null);
+    try {
+      const tx = new Transaction().add(subscribeIx(publicKey, days));
+      const s = await sendTransaction(tx, connection);
+      const bh = await connection.getLatestBlockhash();
+      await connection.confirmTransaction({ signature: s, ...bh }, "confirmed");
+      setSig(s);
+      refresh();
+      setCfg(await fetchConfig(connection));
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <>
+      <h1>Subscribe with SOL</h1>
+      <p className="lead">
+        A subscription is an account on Solana, not a row in our database: <code>subscribe(days)</code> moves
+        days × price into the program&apos;s treasury PDA and writes <code>expires_at</code> into your
+        <code> Subscription</code> PDA (seeds <code>[&quot;sub&quot;, wallet]</code>). The API checks that account
+        on every request, and anyone can verify it. No custody by a bot, no payment matching.
+      </p>
+
+      <div className="grid g2">
+        <div className="panel">
+          <h3>Your subscription (devnet)</h3>
+          {!publicKey && <p className="muted">Connect a wallet (set it to devnet; get devnet SOL from faucet.solana.com).</p>}
+          {publicKey && (
+            <>
+              <div className="kv">
+                <span className="k">Status</span><span className={`v ${active ? "good" : "muted"}`}>{active ? "active" : sub ? "expired" : "none"}</span>
+                <span className="k">Expires</span><span className="v">{sub ? new Date(sub.expiresAt * 1000).toUTCString() : "–"}</span>
+                <span className="k">Total paid</span><span className="v">{sub ? `${sub.totalPaid / LAMPORTS_PER_SOL} SOL` : "–"}</span>
+                <span className="k">PDA</span><span className="v"><a href={explorer("address", subPda(publicKey).toBase58())} target="_blank" rel="noreferrer">{subPda(publicKey).toBase58().slice(0, 12)}…</a></span>
+              </div>
+              <div className="row-flex mt">
+                <select className="in" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                  {[1, 7, 30, 90].map((d) => <option key={d} value={d}>{d} day{d > 1 ? "s" : ""}</option>)}
+                </select>
+                <button className="btn" disabled={busy || !cfg} onClick={pay}>
+                  {busy ? "Confirming…" : `${active ? "Extend" : "Subscribe"} for ${cost ?? "…"} SOL`}
+                </button>
+              </div>
+              {sig && <p className="small good">Confirmed: <a href={explorer("tx", sig)} target="_blank" rel="noreferrer">{sig.slice(0, 20)}…</a></p>}
+              {err && <p className="small bad">{err}</p>}
+            </>
+          )}
+          {cfg === null && <p className="small bad">Program config not found on this cluster.</p>}
+        </div>
+        <div className="panel">
+          <h3>Program</h3>
+          <div className="kv">
+            <span className="k">Program</span><span className="v"><a href={explorer("address", PROGRAM_ID)} target="_blank" rel="noreferrer">{PROGRAM_ID.slice(0, 12)}…</a></span>
+            <span className="k">Treasury (config PDA)</span><span className="v"><a href={explorer("address", configPda().toBase58())} target="_blank" rel="noreferrer">{configPda().toBase58().slice(0, 12)}…</a></span>
+            <span className="k">Price</span><span className="v">{cfg ? `${cfg.pricePerDay / LAMPORTS_PER_SOL} SOL / day` : "–"}</span>
+            <span className="k">Days sold</span><span className="v">{cfg?.totalDaysSold ?? "–"}</span>
+            <span className="k">Treasury balance</span><span className="v">{cfg ? `${(cfg.lamports / LAMPORTS_PER_SOL).toFixed(4)} SOL` : "–"}</span>
+            <span className="k">Feeds published</span><span className="v">{cfg?.feeds ?? "–"}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="panel mt">
+        <h3>What a subscription unlocks</h3>
+        <ul className="muted" style={{ lineHeight: 1.7, marginTop: 0 }}>
+          <li><b>Free:</b> the published snapshot (this site), the onchain VolFeed accounts (any program can read them), the calibration report.</li>
+          <li><b>Subscribers:</b> live recompute for <i>any</i> Solana pool address over the API, from fresh CoinGecko data (pools outside the published universe included).</li>
+        </ul>
+        <h3 className="mt">API</h3>
+        <pre className="code">{`# public: the published record for a tracked pool
+curl ${typeof window !== "undefined" ? window.location.origin : ""}/api/vol/<pool>
+
+# subscribers: sign "Long Tail API\\npool:<pool>\\nts:<unix>" with your wallet (ed25519), then
+curl -X POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/vol/<pool> \\
+  -H 'content-type: application/json' \\
+  -d '{"wallet":"<base58 pubkey>","ts":<unix>,"signature":"<base58 sig>"}'
+# 401 bad signature / stale ts · 402 no active Subscription PDA · 200 JSON with sigma, haircut, tier, flags`}</pre>
+        <p className="muted small">A ready-made client is in <code>app/scripts/api-client.ts</code> (signs with a keypair file).</p>
+      </div>
+    </>
+  );
+}
