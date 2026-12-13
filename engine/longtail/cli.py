@@ -102,6 +102,9 @@ def main(argv=None):
     ap.add_argument("--size-usd", type=float, default=10_000)
     ap.add_argument("--minutes", type=float, default=0, help="latency: sample this long first (0 = analyse the log only)")
     ap.add_argument("--log", type=Path, default=history.BARS_DIR.parent / "latency" / "latency.jsonl")
+    ap.add_argument("--symbols", default="", help="quotes: only these pools (symbols or pool addresses, comma-separated)")
+    ap.add_argument("--no-cex", action="store_true", help="quotes: DEX only, skip CEX ticker sampling")
+    ap.add_argument("--archive", type=Path, default=None, help="quotes: append every new DEX trade to <dir>/<date>/<pool>.jsonl")
     ap.add_argument("--quote-pools", type=int, default=25, help="quotes: real pools (tiers A-C) by reserve")
     a = ap.parse_args(argv)
     cg = CoinGecko()
@@ -190,16 +193,23 @@ def quotes_cmd(cg: CoinGecko, a) -> None:
     snap = json.loads((a.out / "snapshot.json").read_text())
     real = [p for p in snap["pools"] if p["tier"] != "D"
             and not p["flags"].get("phantom_reserve") and not p["flags"].get("wash_volume")]
-    real = sorted(real, key=lambda p: -(p["risk"].get("reserve_usd") or 0))[: a.quote_pools]
+    real = sorted(real, key=lambda p: -(p["risk"].get("reserve_usd") or 0))
+    if a.symbols:
+        want = {x.strip().lstrip("$").upper() for x in a.symbols.split(",") if x.strip()}
+        real = [p for p in real if p["symbol"].lstrip("$").upper() in want or p["pool"].upper() in want]
+        # one pool per symbol: the deepest
+        real = list({p["symbol"].lstrip("$").upper(): p for p in reversed(real)}.values())[::-1]
+    else:
+        real = real[: a.quote_pools]
     coin_ids = {}
-    for p in real:
+    for p in ([] if a.no_cex else real):
         try:
             cid = cg.token_info(p["base_mint"]).get("coingecko_coin_id")
         except Exception:
             cid = None
         if cid:
             coin_ids[p["base_mint"]] = quotes.CEX_COIN_ALIASES.get(cid, cid)
-    out = quotes.run_round(cg, real, coin_ids)
+    out = quotes.run_round(cg, real, coin_ids, cex=not a.no_cex, archive=a.archive)
     write(a.out / "quotes.json", out)
     full = sum(1 for r in out["pools"].values() if r["dex"].get("complete_24h"))
     print(f"quotes: {len(real)} pools ({full} with a full 24h tape), {len(set(coin_ids.values()))} CEX-listed coins, "

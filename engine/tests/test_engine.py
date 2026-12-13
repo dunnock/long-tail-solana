@@ -202,3 +202,19 @@ def test_written_timestamps_keep_their_seconds(tmp_path):
     write(tmp_path / "x.json", {"t": 1797181234.56, "max_t": 1797181999.4, "price": 0.0023964238224})
     d = json.loads((tmp_path / "x.json").read_text())
     assert d == {"t": 1797181235, "max_t": 1797181999, "price": 0.00239642}
+
+
+def test_archive_writes_each_trade_once_with_anomalous_flag(tmp_path):
+    import json
+    from longtail import quotes
+    now = 1_800_000_000
+    rows = [_cg_trade("a", now - 500, "buy", 1.1), _cg_trade("x", now - 400, "sell", 9.0, anomalous=True),
+            _cg_trade("b", now - 300, "sell", 1.0)]
+    arch, store = tmp_path / "arch", tmp_path / "tape"
+    quotes.update_tape(FakeCG(rows), "P", "BASE", now=now, store=store, archive=arch)
+    rows.append(_cg_trade("c", now + 10, "buy", 1.2))
+    quotes.update_tape(FakeCG(rows), "P", "BASE", now=now + 20, store=store, archive=arch)
+    recs = [json.loads(x) for f in sorted(arch.glob("*/P.jsonl")) for x in f.read_text().splitlines()]
+    assert sorted(r["tx"] for r in recs) == ["a", "b", "c", "x"]  # each once, across rounds
+    x = next(r for r in recs if r["tx"] == "x")
+    assert x["anomalous"] and x["side"] == "bid" and x["px_usd"] == 9.0

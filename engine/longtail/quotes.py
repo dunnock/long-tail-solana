@@ -53,18 +53,44 @@ def _trade(d: dict, base: str) -> dict | None:
     return {"tx": a["tx_hash"], "t": t, "side": side, "px": px, "usd": float(a.get("volume_in_usd") or 0)}
 
 
+def _archive_record(d: dict, base: str) -> dict:
+    a = d["attributes"]
+    buy = a["to_token_address"] == base
+    f = lambda k: float(a[k]) if a.get(k) not in (None, "") else None  # noqa: E731
+    return {"tx": a["tx_hash"], "block": a.get("block_number"), "t": pd.Timestamp(a["block_timestamp"]).timestamp(),
+            "side": "ask" if buy else ("bid" if a["from_token_address"] == base else None),
+            "px_usd": f("price_to_in_usd") if buy else f("price_from_in_usd"),
+            "base_amount": f("to_token_amount") if buy else f("from_token_amount"),
+            "quote_amount": f("from_token_amount") if buy else f("to_token_amount"),
+            "usd": f("volume_in_usd"), "wallet": a.get("tx_from_address"), "anomalous": bool(a.get("is_anomalous"))}
+
+
+def archive_trades(rows: list[dict], pool: str, base: str, archive: Path) -> int:
+    """Append raw trades to <archive>/<UTC date>/<pool>.jsonl (one file per pool and day)."""
+    by_day: dict[str, list[str]] = {}
+    for r in sorted((_archive_record(x, base) for x in rows), key=lambda r: r["t"]):
+        day = pd.Timestamp(r["t"], unit="s", tz="UTC").strftime("%Y-%m-%d")
+        by_day.setdefault(day, []).append(json.dumps(r, separators=(",", ":")))
+    for day, lines in by_day.items():
+        (archive / day).mkdir(parents=True, exist_ok=True)
+        with (archive / day / f"{pool}.jsonl").open("a") as fh:
+            fh.write("\n".join(lines) + "\n")
+    return len(rows)
+
+
 def update_tape(cg: CoinGecko, pool: str, base: str, now: float | None = None, max_pages: int = 40,
-                store: Path = QUOTES_DIR / "dex") -> tuple[list[dict], bool]:
+                store: Path = QUOTES_DIR / "dex", archive: Path | None = None) -> tuple[list[dict], bool]:
     """Bring the pool's 24h tape up to date. Returns (trades, complete) where complete means the tape
     reaches back 24h (or to the pool's first trade in that window)."""
     now = now or time.time()
     path = store / f"{pool}.json"
     old = json.loads(path.read_text()) if path.exists() else {"trades": [], "complete_from": None}
-    known = {t["tx"] for t in old["trades"]}
+    skipped = {k: v for k, v in old.get("skipped", {}).items() if v >= now - WINDOW_S}  # tx -> t, not in the tape
+    known = {t["tx"] for t in old["trades"]} | set(skipped)
     # CoinGecko lists a swap 1-25 s after its block, ordered by block time: a late listing can sort below
     # trades we already have, so keep paging OVERLAP_S past the newest known trade before stopping
     stop_below = max((t["t"] for t in old["trades"]), default=now) - OVERLAP_S
-    new, seen_new, cursor, reached_known, exhausted, oldest = [], set(), None, False, False, now
+    new, raw_new, seen_new, cursor, reached_known, exhausted, oldest = [], [], set(), None, False, False, now
     for page in range(max_pages):
         params = {"trading_period": "1d"} | ({"cursor": cursor} if cursor else {})
         d = cg.get(f"/onchain/networks/solana/pools/{pool}/trades", ttl=0, **params)
@@ -75,10 +101,15 @@ def update_tape(cg: CoinGecko, pool: str, base: str, now: float | None = None, m
             if h in known:
                 reached_known = True
                 continue
+            if h in seen_new:
+                continue
+            seen_new.add(h)
+            raw_new.append(r)
             tr = _trade(r, base)
-            if tr and h not in seen_new:
-                seen_new.add(h)
+            if tr:
                 new.append(tr)
+            else:
+                skipped[h] = pd.Timestamp(r["attributes"]["block_timestamp"]).timestamp()
         cursor = (d.get("meta") or {}).get("next_cursor")
         if not rows and page == 0 and old["trades"]:
             # an empty first page is a transient upstream answer, not "no trades": keep the stored tape as is
@@ -98,8 +129,10 @@ def update_tape(cg: CoinGecko, pool: str, base: str, now: float | None = None, m
     else:
         complete_from, trades = oldest, new  # page limit hit: older stored trades may have a gap, drop them
     trades = sorted([t for t in trades if t["t"] >= now - WINDOW_S], key=lambda t: t["t"])
+    if archive is not None and raw_new:
+        archive_trades(raw_new, pool, base, archive)
     store.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"trades": trades, "complete_from": complete_from}))
+    path.write_text(json.dumps({"trades": trades, "complete_from": complete_from, "skipped": skipped}))
     return trades, complete_from <= now - WINDOW_S + 300
 
 
@@ -197,17 +230,19 @@ def cex_bands(samples: list[dict], top: int = 8) -> dict:
 
 
 # ---- one round for the published pools --------------------------------------------------------
-def run_round(cg: CoinGecko, pools: list[dict], coin_ids: dict[str, str], now: float | None = None) -> dict:
-    """pools: snapshot records (pool, symbol, base_mint); coin_ids: base_mint -> CoinGecko coin id."""
+def run_round(cg: CoinGecko, pools: list[dict], coin_ids: dict[str, str], now: float | None = None,
+              cex: bool = True, archive: Path | None = None) -> dict:
+    """pools: snapshot records (pool, symbol, base_mint); coin_ids: base_mint -> CoinGecko coin id.
+    cex=False: DEX only (no ticker sampling); archive: also append every new trade to daily files."""
     now = now or time.time()
     out, done_coins = {}, {}
     for p in pools:
         try:
-            trades, complete = update_tape(cg, p["pool"], p["base_mint"], now)
+            trades, complete = update_tape(cg, p["pool"], p["base_mint"], now, archive=archive)
             rec = {"symbol": p["symbol"], "dex": dex_bands(trades, complete, now)}
         except Exception as e:
             rec = {"symbol": p["symbol"], "dex": {"error": str(e)[:200]}}
-        cid = coin_ids.get(p["base_mint"])
+        cid = coin_ids.get(p["base_mint"]) if cex else None
         if cid:
             if cid not in done_coins:
                 try:
