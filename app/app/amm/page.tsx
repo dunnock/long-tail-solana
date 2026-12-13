@@ -292,38 +292,40 @@ const rng = (lo?: number, hi?: number) => (lo === undefined || hi === undefined 
 /** 24h bid/ask bands across the top pools: where takers actually traded on the DEX and where CEX books sat. */
 function QuoteTable({ quotes, pools }: { quotes: Quotes; pools: string[] }) {
   const rows = pools.map((p) => [p, quotes.pools[p]] as const).filter(([, q]) => q);
+  const cex = rows.some(([, q]) => q.cex?.best_bid); // the DEX-only collector leaves CEX out
   return (
     <>
-      <h2 className="mt">24h bid / ask bands: DEX and CEX</h2>
+      <h2 className="mt">24h bid / ask bands{cex ? ": DEX and CEX" : " on the DEX"}</h2>
       <p className="muted small" style={{ lineHeight: 1.55 }}>
         Besides σ, a market maker can bound its quotes by where the market actually traded today. DEX: the highest and
-        lowest price takers paid (ask) and received (bid) in this pool over 24h, from CoinGecko trades. CEX: the best bid
-        and best ask across the most liquid exchanges, sampled from CoinGecko tickers every 5 min. Uses: keep the range
-        covering the day&apos;s bid–ask envelope, widen when the DEX ask runs above the CEX best ask (arbitrage flow
-        is coming), and treat a quote outside both envelopes as stale. Subscribers get these as <code>quotes_24h</code> in
+        lowest price takers paid (ask) and received (bid) in this pool over 24h, from CoinGecko trades, refreshed every
+        2 min.{cex ? " CEX: the best bid and best ask across the most liquid exchanges, sampled from CoinGecko tickers." : ""}
+        {" "}Uses: keep the range covering the day&apos;s bid–ask envelope, widen when the DEX ask runs above the CEX best
+        ask (arbitrage flow is coming), and treat a quote outside the envelope as stale. Subscribers get these as <code>quotes_24h</code> in
         the API response.
       </p>
       <div className="panel">
         <div className="tablewrap">
           <table>
-            <thead><tr><th>Pool</th><th className="num">DEX bid min–max</th><th className="num">DEX ask min–max</th><th className="num">CEX best bid</th><th className="num">CEX best ask</th></tr></thead>
+            <thead><tr><th>Pool</th><th className="num">DEX bid min–max</th><th className="num">DEX ask min–max</th>{cex && <><th className="num">CEX best bid</th><th className="num">CEX best ask</th></>}</tr></thead>
             <tbody>
               {rows.map(([p, q]) => (
                 <tr key={p}>
                   <td><Link href={`/pool/${p}`}>{q.symbol}</Link></td>
                   <td className="num">{rng(q.dex.bid?.min, q.dex.bid?.max)}</td>
                   <td className="num">{rng(q.dex.ask?.min, q.dex.ask?.max)}</td>
-                  <td className="num">{rng(q.cex?.best_bid?.min, q.cex?.best_bid?.max)}</td>
-                  <td className="num">{rng(q.cex?.best_ask?.min, q.cex?.best_ask?.max)}</td>
+                  {cex && <>
+                    <td className="num">{rng(q.cex?.best_bid?.min, q.cex?.best_bid?.max)}</td>
+                    <td className="num">{rng(q.cex?.best_ask?.min, q.cex?.best_ask?.max)}</td>
+                  </>}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <p className="muted small">
-          USD. As of {new Date(quotes.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. CEX bid/ask are
-          estimates (CoinGecko reports last price and spread per exchange, not the book); CEX ranges cover only the hours the
-          collector has run so far. Per-exchange detail on each pool page.
+          USD. As of {new Date(quotes.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC.{cex ? " CEX bid/ask are estimates (CoinGecko reports last price and spread per exchange, not the book); CEX ranges cover only the hours the collector has run so far." : ""}
+          {" "}Times of each extreme on the pool pages.
         </p>
       </div>
     </>

@@ -132,8 +132,14 @@ Next to σ, quotes can be bounded by where the market actually traded today (`/a
 - **CEX, per coin**: CoinGecko's `/coins/{id}/tickers` gives each exchange's last price and spread, not the book, so
   bid/ask = last ∓ half the spread (accurate to about half a spread), filtered to USD-quoted, live tickers with
   ≥ $50k volume within 2% of the cross-venue median. The 24h max/min of each exchange's bid and ask, and of the best
-  bid / best ask across the 5 most liquid venues, come from our own samples every 5 min
-  (`app/scripts/quotes-loop.sh`), so they only cover the hours the collector has run.
+  bid / best ask across the 5 most liquid venues, come from our own samples, so they only cover the hours the
+  collector has run. Optional (`--no-cex` turns it off): the deployed collector is DEX-only, since CEX quotes are
+  archived separately.
+
+The deployed collector (`app/scripts/quotes-loop.sh`, tmux session `longtail-dex` on our data host) runs every
+2 min with `--no-cex --symbols SOL,PUMP,BOME,RAY,WIF,MEW,POPCAT,FARTCOIN --archive <dir>`: it keeps the 24h bands
+and appends every new trade (block, time, side, USD price, base/quote amounts, wallet, anomalous flag) once to
+`<dir>/<UTC date>/<pool>.jsonl`. About 13 CoinGecko calls per round (~9k/day).
 
 **How far behind real time is CoinGecko?** (`engine/longtail/latency.py`, 15 minutes on 13 Dec 2026, 90 rounds
 every 10 s, SOL, PUMP, BOME, RAY, WIF; Binance's own API and a Solana mainnet RPC as the truth):

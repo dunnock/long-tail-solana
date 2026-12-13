@@ -8,7 +8,7 @@ export const px = (x: number | null | undefined) => (x === null || x === undefin
 const hm = (t: number) => new Date(t * 1000).toISOString().slice(11, 16);
 const bps = (a: number, b: number) => `${fixed((a / b - 1) * 1e4, 0)} bp`;
 
-/** 24h ask/bid bands for one pool: DEX (CoinGecko trades) and CEX (sampled CoinGecko tickers). */
+/** 24h ask/bid bands for one pool: DEX (CoinGecko trades) and, when collected, CEX (sampled CoinGecko tickers). */
 export function QuoteBands({ q, generatedAt }: { q: QuoteRec; generatedAt: number }) {
   const d = q.dex, c = q.cex;
   return (
@@ -39,7 +39,7 @@ export function QuoteBands({ q, generatedAt }: { q: QuoteRec; generatedAt: numbe
           {d.complete_24h ? "" : " (tape shorter than 24h: the pool trades too often for the page budget)"}; as of {hm(generatedAt)} UTC.
         </p>
       </div>
-      <div className="panel">
+      {c && <div className="panel">
         <h3>CEX, {q.coin_id ?? "not listed"}: 24h best bid / ask</h3>
         {c?.best_bid && c.best_ask ? (
           <>
@@ -74,7 +74,7 @@ export function QuoteBands({ q, generatedAt }: { q: QuoteRec; generatedAt: numbe
             </p>
           </>
         ) : <p className="muted">{c?.error ?? "No CEX market for this token on CoinGecko."}</p>}
-      </div>
+      </div>}
     </div>
   );
 }
