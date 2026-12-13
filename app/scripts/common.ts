@@ -8,4 +8,4 @@ export function loadKeypair(file: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(p, "utf8"))));
 }
 
-export const DATA_DIR = path.join(__dirname, "..", "public", "data");
+export const DATA_DIR = process.env.DATA_DIR ?? path.join(__dirname, "..", "public", "data");

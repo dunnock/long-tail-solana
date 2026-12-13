@@ -8,6 +8,7 @@ import { connection, fetchConfig, publishIx, MODEL_IDS } from "../lib/oracle";
 import type { Snapshot, PoolRec } from "../lib/types";
 import { DATA_DIR, loadKeypair } from "./common";
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const bps = (x: number | null) => (x === null ? 0 : Math.min(4_294_967_295, Math.round(x * 10_000)));
 const TIER: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
 
@@ -37,13 +38,19 @@ async function main() {
         flags: p.flags_mask & 0xffff, reserve_usd: BigInt(Math.max(0, Math.round(p.risk.reserve_usd))),
       }));
     }
-    try {
-      const sig = await sendAndConfirmTransaction(conn, tx, [kp], { commitment: "confirmed" });
-      ok += Math.min(3, pools.length - i);
-      console.log(`published ${pools.slice(i, i + 3).map((p) => p.symbol).join(", ")}  ${sig}`);
-    } catch (e) {
-      console.error("publish failed", pools.slice(i, i + 3).map((p) => p.symbol), (e as Error).message);
+    // the public devnet RPC rate-limits: pace the batches and retry with backoff
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        const sig = await sendAndConfirmTransaction(conn, tx, [kp], { commitment: "confirmed" });
+        ok += Math.min(3, pools.length - i);
+        console.log(`published ${pools.slice(i, i + 3).map((p) => p.symbol).join(", ")}  ${sig}`);
+        break;
+      } catch (e) {
+        console.error(`publish attempt ${attempt + 1} failed`, pools.slice(i, i + 3).map((p) => p.symbol), (e as Error).message.slice(0, 120));
+        await sleep(2_000 * 2 ** attempt);
+      }
     }
+    await sleep(Number(process.env.PACE_MS ?? 1_500));
   }
   console.log(`${ok}/${pools.length} feeds published; publisher balance ${(await conn.getBalance(kp.publicKey)) / 1e9} SOL`);
 }
