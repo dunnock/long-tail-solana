@@ -19,8 +19,8 @@ export const subPda = (user: PublicKey) =>
   PublicKey.findProgramAddressSync([Buffer.from("sub"), user.toBuffer()], programId)[0];
 export const feedPda = (pool: PublicKey) =>
   PublicKey.findProgramAddressSync([Buffer.from("feed"), pool.toBuffer()], programId)[0];
-export const modelPda = (pool: PublicKey) =>
-  PublicKey.findProgramAddressSync([Buffer.from("model"), pool.toBuffer()], programId)[0];
+export const hourPda = (pool: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from("hour"), pool.toBuffer()], programId)[0];
 export const connection = (url = RPC_URL) => new Connection(url, "confirmed");
 
 // ---- Borsh writer / reader ------------------------------------------------------------
@@ -90,18 +90,13 @@ export function decodeFeed(data: Uint8Array): FeedAcc {
   };
 }
 
-/** BTC/SOL/news model feed: seeds [b"model", pool]. */
-export type ModelAcc = {
-  pool: string; sigma1hBps: number; sigma24hBps: number; btcSigma1hBps: number; solSigma1hBps: number;
-  newsAgeH: number | null; lags: number; fittedAt: number; updatedAt: number; slot: number; updates: number;
-};
+/** Next-hour feed: EWMA and market-corrected EWMA, seeds [b"hour", pool]. */
+export type HourAcc = { pool: string; ewma1hBps: number; mcEwma1hBps: number; fittedAt: number; updatedAt: number; slot: number; updates: number };
 
-export function decodeModel(data: Uint8Array): ModelAcc {
-  checkDisc(data, "ModelFeed");
+export function decodeHour(data: Uint8Array): HourAcc {
+  checkDisc(data, "HourFeed");
   const r = new R(data);
-  const m = { pool: r.pk(), sigma1hBps: r.u32(), sigma24hBps: r.u32(), btcSigma1hBps: r.u32(), solSigma1hBps: r.u32() };
-  const age = r.u16();
-  return { ...m, newsAgeH: age === 0xffff ? null : age, lags: r.u8(), fittedAt: r.i64(), updatedAt: r.i64(), slot: r.u64(), updates: r.u32() };
+  return { pool: r.pk(), ewma1hBps: r.u32(), mcEwma1hBps: r.u32(), fittedAt: r.i64(), updatedAt: r.i64(), slot: r.u64(), updates: r.u32() };
 }
 
 export async function fetchConfig(conn = connection()): Promise<ConfigAcc | null> {
@@ -126,12 +121,12 @@ export async function fetchAllFeeds(conn = connection()): Promise<FeedAcc[]> {
   return res.map((r) => decodeFeed(r.account.data));
 }
 
-export async function fetchModel(pool: PublicKey, conn = connection()): Promise<ModelAcc | null> {
-  const info = await conn.getAccountInfo(modelPda(pool));
-  return info ? decodeModel(info.data) : null;
+export async function fetchHour(pool: PublicKey, conn = connection()): Promise<HourAcc | null> {
+  const info = await conn.getAccountInfo(hourPda(pool));
+  return info ? decodeHour(info.data) : null;
 }
 
-/** Subscriptions whose expires_at is still ahead of `now` (unix s): the model feed is published only while any exist. */
+/** Subscriptions whose expires_at is still ahead of `now` (unix s): the hour feed is published only while any exist. */
 export async function fetchActiveSubscriptions(now = Math.floor(Date.now() / 1000), conn = connection()): Promise<SubAcc[]> {
   const res = await conn.getProgramAccounts(programId, {
     filters: [{ memcmp: { offset: 0, bytes: bs58.encode(ACC_DISC.Subscription) } }],
@@ -174,19 +169,15 @@ export const publishIx = (publisher: PublicKey, pool: PublicKey, v: FeedValues) 
   ],
 });
 
-export type ModelValues = {
-  sigma_1h_bps: number; sigma_24h_bps: number; btc_sigma_1h_bps: number; sol_sigma_1h_bps: number;
-  news_age_h: number; lags: number; fitted_at: bigint;
-};
-export const encodePublishModel = (pool: PublicKey, v: ModelValues) =>
-  new W().bytes(IX_DISC.publish_model).pk(pool).u32(v.sigma_1h_bps).u32(v.sigma_24h_bps).u32(v.btc_sigma_1h_bps)
-    .u32(v.sol_sigma_1h_bps).u16(v.news_age_h).u8(v.lags).i64(v.fitted_at).done();
-export const publishModelIx = (publisher: PublicKey, pool: PublicKey, v: ModelValues) => new TransactionInstruction({
-  programId, data: encodePublishModel(pool, v),
+export type HourValues = { ewma_1h_bps: number; mc_ewma_1h_bps: number; fitted_at: bigint };
+export const encodePublishHour = (pool: PublicKey, v: HourValues) =>
+  new W().bytes(IX_DISC.publish_hour).pk(pool).u32(v.ewma_1h_bps).u32(v.mc_ewma_1h_bps).i64(v.fitted_at).done();
+export const publishHourIx = (publisher: PublicKey, pool: PublicKey, v: HourValues) => new TransactionInstruction({
+  programId, data: encodePublishHour(pool, v),
   keys: [
     { pubkey: publisher, isSigner: true, isWritable: true },
     { pubkey: configPda(), isSigner: false, isWritable: false },
-    { pubkey: modelPda(pool), isSigner: false, isWritable: true }, sys,
+    { pubkey: hourPda(pool), isSigner: false, isWritable: true }, sys,
   ],
 });
 

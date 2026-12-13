@@ -230,19 +230,19 @@ export type VolOracle = {
       ]
     },
     {
-      "name": "publishModel",
+      "name": "publishHour",
       "docs": [
-        "Next-hour sigma from the off-chain BTC/SOL/news model (ModelFeed, seeds [b\"model\", pool])."
+        "Next-hour sigma, EWMA and market-corrected EWMA in one call (HourFeed, seeds [b\"hour\", pool])."
       ],
       "discriminator": [
-        71,
-        49,
-        178,
-        147,
-        231,
-        157,
-        236,
-        45
+        203,
+        129,
+        69,
+        97,
+        36,
+        106,
+        46,
+        25
       ],
       "accounts": [
         {
@@ -269,18 +269,17 @@ export type VolOracle = {
           }
         },
         {
-          "name": "model",
+          "name": "hour",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
+                  104,
                   111,
-                  100,
-                  101,
-                  108
+                  117,
+                  114
                 ]
               },
               {
@@ -304,7 +303,7 @@ export type VolOracle = {
           "name": "values",
           "type": {
             "defined": {
-              "name": "modelValues"
+              "name": "hourValues"
             }
           }
         }
@@ -694,16 +693,16 @@ export type VolOracle = {
       ]
     },
     {
-      "name": "modelFeed",
+      "name": "hourFeed",
       "discriminator": [
-        44,
-        98,
-        248,
-        95,
-        181,
-        226,
-        44,
-        67
+        126,
+        143,
+        110,
+        112,
+        105,
+        245,
+        119,
+        145
       ]
     },
     {
@@ -735,16 +734,16 @@ export type VolOracle = {
   ],
   "events": [
     {
-      "name": "modelPublished",
+      "name": "hourPublished",
       "discriminator": [
-        55,
+        18,
+        2,
+        214,
+        39,
+        94,
+        1,
         100,
-        14,
-        140,
-        117,
-        242,
-        43,
-        186
+        143
       ]
     },
     {
@@ -798,7 +797,7 @@ export type VolOracle = {
     {
       "code": 6004,
       "name": "badFeedValue",
-      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; model: sigma_1h > 0, lags > 0, fitted_at not in the future)"
+      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; hour feed: both sigmas > 0, fitted_at not in the future)"
     },
     {
       "code": 6005,
@@ -916,11 +915,12 @@ export type VolOracle = {
       }
     },
     {
-      "name": "modelFeed",
+      "name": "hourFeed",
       "docs": [
-        "Next-hour volatility from the off-chain BTC/SOL/news model (engine/longtail/harx.py):",
-        "seeds [b\"model\", pool]. Published only while at least one subscription is active.",
-        "Sigmas are in basis points of price over the horizon (not annualised)."
+        "Next-hour volatility, published in one call: the EWMA forecast and the market-corrected EWMA",
+        "(EWMA x a correction from BTC's and SOL's current vol, engine/longtail/mcewma.py).",
+        "Seeds [b\"hour\", pool]. Published only while at least one subscription is active.",
+        "Sigmas are in basis points of price over the next hour."
       ],
       "type": {
         "kind": "struct",
@@ -930,48 +930,17 @@ export type VolOracle = {
             "type": "pubkey"
           },
           {
-            "name": "sigma1hBps",
-            "docs": [
-              "next-hour sigma: the model's main output (hold-out results: app /calibration, model.json)"
-            ],
+            "name": "ewma1hBps",
             "type": "u32"
           },
           {
-            "name": "sigma24hBps",
-            "docs": [
-              "next-24h sigma from the model's recursion (experimental; VolFeed keeps the calibrated 24h sigma)"
-            ],
+            "name": "mcEwma1hBps",
             "type": "u32"
-          },
-          {
-            "name": "btcSigma1hBps",
-            "docs": [
-              "the model's own next-hour forecasts for BTC and SOL (inputs, for transparency)"
-            ],
-            "type": "u32"
-          },
-          {
-            "name": "solSigma1hBps",
-            "type": "u32"
-          },
-          {
-            "name": "newsAgeH",
-            "docs": [
-              "hours since the last coin-specific CoinGecko news item; u16::MAX = none in the last ~2 days"
-            ],
-            "type": "u16"
-          },
-          {
-            "name": "lags",
-            "docs": [
-              "lags N of the fitted model"
-            ],
-            "type": "u8"
           },
           {
             "name": "fittedAt",
             "docs": [
-              "when the coefficients were fitted (unix s)"
+              "when the market-correction coefficients were fitted (unix s)"
             ],
             "type": "i64"
           },
@@ -995,7 +964,7 @@ export type VolOracle = {
       }
     },
     {
-      "name": "modelPublished",
+      "name": "hourPublished",
       "type": {
         "kind": "struct",
         "fields": [
@@ -1004,48 +973,28 @@ export type VolOracle = {
             "type": "pubkey"
           },
           {
-            "name": "sigma1hBps",
+            "name": "ewma1hBps",
             "type": "u32"
           },
           {
-            "name": "sigma24hBps",
+            "name": "mcEwma1hBps",
             "type": "u32"
-          },
-          {
-            "name": "newsAgeH",
-            "type": "u16"
           }
         ]
       }
     },
     {
-      "name": "modelValues",
+      "name": "hourValues",
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "sigma1hBps",
+            "name": "ewma1hBps",
             "type": "u32"
           },
           {
-            "name": "sigma24hBps",
+            "name": "mcEwma1hBps",
             "type": "u32"
-          },
-          {
-            "name": "btcSigma1hBps",
-            "type": "u32"
-          },
-          {
-            "name": "solSigma1hBps",
-            "type": "u32"
-          },
-          {
-            "name": "newsAgeH",
-            "type": "u16"
-          },
-          {
-            "name": "lags",
-            "type": "u8"
           },
           {
             "name": "fittedAt",
@@ -1309,9 +1258,9 @@ export type VolOracle = {
       "value": "[102, 101, 101, 100]"
     },
     {
-      "name": "modelSeed",
+      "name": "hourSeed",
       "type": "bytes",
-      "value": "[109, 111, 100, 101, 108]"
+      "value": "[104, 111, 117, 114]"
     },
     {
       "name": "subSeed",

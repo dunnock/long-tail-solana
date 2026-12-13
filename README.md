@@ -47,41 +47,49 @@ early volatility dominate the mean; the median ratio is 0.75). The panel holds p
 rug pulls are under-represented and k99 is probably optimistic for brand-new tokens. Full protocol on the
 Calibration page and in `engine/longtail/calibrate.py`.
 
-### Next-hour model: the token's own vol + BTC + SOL + news (`engine/longtail/harx.py`)
+### Next hour: EWMA and the market-corrected EWMA (`engine/longtail/mcewma.py`)
 
-A second oracle estimate, computed off-chain and published to its own account (`ModelFeed`, seeds `["model", pool]`)
-**only while at least one subscription is active** (the publisher counts live `Subscription` accounts first).
+A second oracle estimate for the next hour, computed off-chain. Both next-hour numbers, the feed's EWMA and the
+**market-corrected EWMA**, go onchain together in one `publish_hour` call to their own account (`HourFeed`, seeds
+`["hour", pool]`), **only while at least one subscription is active** (the publisher counts live `Subscription`
+accounts first).
 
-- **Inputs, all known at the forecast hour:** the past N hours of the token's squared hourly returns; BTC's and SOL's
-  hourly realised (Garman-Klass) variance from CoinGecko hourly OHLC (candles stamped at their end are moved to
-  the bar start; checked: SOL candles correlate 0.96 with a SOL/USDC pool at lag 0, ~0 at ±1 h); 24 h and 7 d
-  averages; and whether coin-specific CoinGecko news (`/news`, `/insights`, title must name the coin) came out in the
-  last 6 / 24 h.
-- **Form:** scale-free. Forecast = the token's own 7-day average variance × exp(pooled model of the deviations of
-  own/BTC/SOL variance from their own 7-day averages + news terms), fitted by minimising QLIKE (a Gamma GLM). A pool
-  with 10× the volatility gets a 10× forecast. Longer horizons iterate the system (BTC and SOL have their own equations).
-- **Protocol:** per-pool 60/40 time split as above; N (lags) chosen on the design period only (18 variants); refitted
-  daily on all data for the live feed.
+- **Form:** forecast = EWMA × exp(correction). The correction, one coefficient set for every pool, uses: the token's
+  last N hourly squared returns and 24 h mean relative to its EWMA; the EWMA's distance from its 7-day mean; the share
+  of flat hours (|return| ≤ 10 bp) in the last 24 h; BTC's and SOL's hourly realised (Garman-Klass) variance and 24 h
+  mean relative to their own 7-day level (CoinGecko hourly OHLC; candles stamped at their end are moved to the bar
+  start, checked: SOL candles correlate 0.96 with a SOL/USDC pool at lag 0). With every coefficient at 0 it is the
+  EWMA itself. Fitted by minimising QLIKE (a Gamma GLM, offset ln EWMA); in the fit only, the target is capped at an
+  hourly log return of 0.25 (~28%), because a handful of rug/relaunch hours otherwise decide the pooled coefficients.
+  A missing BTC/SOL candle counts as missing (carried forward at most 2 h); with no market input there is no
+  MC-EWMA, and that pool's hour feed is skipped for the run rather than published half-empty.
+- **Protocol:** per-pool 60/40 time split as above; N (lags) chosen on the design period only (12 variants, criterion:
+  the median pool's QLIKE gain over EWMA); refitted daily on all data for the live feed.
 
-| Hold-out, 114 pools | 1 h | 24 h (recursion) |
-|---|---|---|
-| pools where the model beats EWMA (QLIKE) | **80%** (sign test p 2·10⁻⁹, Holm) | 31% |
-| mean QLIKE, model vs EWMA (equal weight per pool) | −5.27 vs −4.87 | −1.79 vs −0.11 |
-| DM t vs EWMA, hour-by-hour cross-pool mean | +2.07 (favours EWMA; Holm p 0.50) | −0.15 |
-| mean realised / mean forecast (1 = unbiased) | 1.12 (EWMA 0.98) | 0.62 (EWMA 0.91) |
+| Hold-out, 114 pools, next hour | MC-EWMA | EWMA | own only |
+|---|---|---|---|
+| pools where it beats EWMA (QLIKE) | **88%** (sign test p 2·10⁻¹⁶, Holm) | – | 94% |
+| mean QLIKE (equal weight per pool, lower = better) | −5.35 | −4.86 | −5.31 |
+| realised ÷ forecast variance, median pool (1 = unbiased) | 0.91 | 1.00 | 0.94 |
+| realised ÷ forecast variance, all pools summed | **1.23** | 0.98 | 1.36 |
+| 95% band hit rate | 95.8% | 94.3% | 95.8% |
 
-Honest reading: for the next hour the model is the better forecaster in most pools, but not uniformly: on the
-hour-by-hour average over pools EWMA is ahead (not significant), and the own-vol-only version of the same form
-has a lower mean QLIKE (the full model wins in 66% of pools against it). The 24 h recursion loses to EWMA in most
-pools, so the main feed keeps its calibrated EWMA σ. Three model forms were scored on this hold-out during development
-(log-OLS; a GLM in levels that shrank every pool to the pooled level and under-forecast the wild ones 2.4×; this one),
-so it is not untouched; all are listed in `model.json`.
+Honest reading: in most pools the market-corrected EWMA is the better next-hour forecast, and the BTC/SOL version beats
+the own-only one (63% of pools, sign p 0.013; DM t −6.0; note it has 1 lag against the own-only version's 3), but the
+market effect is small: BTC and SOL both at 2× their weekly level raise the token's forecast variance by about 1.1×.
+Three caveats. (1) The hour-by-hour DM test favours EWMA (t +7.6): in most hold-out hours only a few long-history
+pools are in their hold-out, so that test mostly describes them. (2) Summed over pools, MC-EWMA forecasts too little
+variance (1.23×), mainly in the wildest pools: the price of capping rug-size hours in the fit. (3) Each pool is split
+at 60% of its own history but one coefficient set is fitted on all pools, so other pools' design hours overlap this
+hold-out in calendar time and the BTC/SOL terms are partly fitted on hours they are scored on; a common calendar cut
+is the clean test. The main feed keeps its calibrated EWMA σ. The hold-out was also used during development (log-OLS,
+a GLM in levels, an uncapped fit that was unstable and inflated stale pools ~40×, the fitting cap: about 30 fits, all
+listed in `model.json`), so it is not untouched.
 
-**News (using the study in task t-20261212-7fb4).** That study found moves 1.2–1.3× normal size for 1–24 h after
-coin-specific news. Conditional on the token's recent volatility the effect reverses: in the hold-out hours within
-24 h of news (27.6k pool-hours, 40 pools) realised variance was 0.76× the no-news model's forecast, against 1.19×
-in other hours, and the fitted news multipliers are 0.67× (0–6 h) and 0.62× (6–24 h). News tends to follow the move,
-so the spike is already in the lags and what follows is calmer. Applying the study's 1.25× on top makes forecasts worse.
+**Tested and dropped.** Coin-specific CoinGecko news (a separate study found moves 1.2–1.3× normal size for 1–24 h
+after news): given the token's recent volatility the effect reversed (fitted 0.62–0.67×; news tends to follow the
+move), and applying the study's 1.25× made forecasts worse. A 24 h recursion of the hourly model lost to EWMA in most
+pools. Neither is in the model.
 
 ## How CoinGecko is used
 
@@ -97,11 +105,9 @@ All market data comes from the CoinGecko API (GeckoTerminal onchain endpoints), 
 | `GET /onchain/networks/solana/pools/{pool}/trades?trading_period=1d` (paged with `cursor`) | rolling 24h trade tape per pool: DEX ask (taker buys) and bid (taker sells) max/min/last |
 | `GET /coins/{id}/tickers?depth=true` | per-exchange last price, bid-ask spread and ±2% depth, sampled every 5 min: CEX bid/ask bands |
 | `GET /simple/price`, `/coins/{id}/tickers?exchange_ids=binance` | the latency study only (how far CoinGecko lags Binance) |
-| `GET /coins/{bitcoin,solana}/ohlc/range?interval=hourly` | BTC and SOL hourly realised variance for the next-hour model |
-| `GET /news?coin_id=…`, `GET /insights?coin_id=…&from=…&to=…` | coin-specific news times for the model (history in 90-day windows; live: the last 2 days) |
+| `GET /coins/{bitcoin,solana}/ohlc/range?interval=hourly` | BTC and SOL hourly realised variance for the market-corrected EWMA |
 
-A full engine run uses ~900 calls (cached on disk; closed history pages are cached forever; the daily model refit
-adds the news history, cached by 90-day window). The live API
+A full engine run uses several hundred calls (cached on disk; closed history pages are cached forever). The live API
 (`POST /api/vol/<pool>`) calls OHLCV + pool + token info for one pool. The key stays on the server.
 Everything shown is **derived analytics**; we do not redistribute raw CoinGecko data. Attribution is in the app footer.
 
@@ -115,7 +121,7 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
 | `initialize(price_per_day, publisher)` | creates the `Config` PDA (`["config"]`), which also holds subscription income; only the program's upgrade authority may call it (checked via the ProgramData account), so nobody can front-run it after deploy |
 | `subscribe(days)` | user pays `days × price` SOL into the Config PDA; `Subscription` PDA (`["sub", user]`) gets `expires_at` (extends an active one) |
 | `publish(pool, values)` | publisher writes a `VolFeed` PDA (`["feed", pool]`): σ 1h/24h/7d (bps), haircut, k99, tier, model, risk-flag bits, reserve, timestamp |
-| `publish_model(pool, values)` | publisher writes a `ModelFeed` PDA (`["model", pool]`): next-hour σ from the BTC/SOL/news model, its 24 h recursion, BTC/SOL next-hour σ, hours since coin news, lags, fit time. Published only while ≥ 1 subscription is active |
+| `publish_hour(pool, values)` | publisher writes an `HourFeed` PDA (`["hour", pool]`): next-hour σ by EWMA and by the market-corrected EWMA (bps, both > 0) in one call, plus the model's fit time. Published only while ≥ 1 subscription is active |
 | `quote(pool, collateral_value)` | reference consumer: refuses stale (> 3 h) or tier-D feeds, returns `value × (1 − haircut)` as return data |
 | `subscribe_for(beneficiary, days)` | same payment, for someone else's `Subscription` PDA, e.g. an AMM program's PDA |
 | `vol_range(pool, params)` | **subscribers only**: the signer must own a live `["sub", signer]` PDA; returns a liquidity range that scales with forecast σ (below) |
@@ -147,11 +153,14 @@ returns ±808 ticks at σ24 = 4%, ±2408 at 12% (k = 2, spacing 8). Off-chain ke
 with their subscribed key (`npm run amm-range -- <pool> 2 64 <tick>`) or use the signed API.
 
 Backtest (`engine/longtail/amm.py`, hold-out of 114 pools, re-centre every 24h, k = 2): vol-scaled ±2σ24 holds
-97.9% of hourly closes in range vs 97.6% for a static range with the same liquidity per dollar (+0.3 pp, t 4.1; 55% of pools) and
-97.3% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.1% (t 1.5). The
+97.9% of hourly closes in range vs 97.6% for a static range with the same liquidity per dollar (+0.4 pp, t 4.4; 57% of pools) and
+97.3% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.2% (t 1.9). The
 +10% against a static range with the same *average* width is mostly the effect of varying the width at all (the
 placebo gets much of it), so we don't claim it. Read it as risk control, not a yield booster; IL, gas and
-re-centring swaps are not modelled. k = 1.5, 2, 3 tried, all reported on the page.
+re-centring swaps are not modelled. k = 1.5, 2, 3 tried, all reported on the page. Coin by coin (the page charts
+every pool and lists the best and worst): at k = 2 vol-scaling keeps more closes in range for 65 of 114 coins
+(median +0.1 pp, from +4.2 pp for CLOUD to −1.6 pp for ORE); at k = 1.5 for 77 of 114 (median +0.4 pp). The fee
+edge is a coin flip per coin (54 of 114 at k = 2).
 
 What the gate covers: `vol_range` in a real transaction or CPI and the live API. The AMM must gate who can trigger
 its CPI (`example_amm` allows only its keeper, set by the upgrade authority), or callers could use its subscription. Solana accounts are public, so the
@@ -210,7 +219,7 @@ export COINGECKO_API_KEY=...                  # or ~/.config/coingecko/key.env
 uv run longtail run                           # ~700 API calls, ~5 min; `uv run longtail calibrate` reuses the cache
 uv run longtail quotes                        # 24h DEX/CEX bid/ask bands -> quotes.json (loop: app/scripts/quotes-loop.sh)
 uv run longtail latency --minutes 15          # CoinGecko vs Binance / Solana RPC lag -> latency.json
-uv run python -m pytest -q                    # 24 tests (estimators, no look-ahead, rules, AMM ranges, quote tapes, latency bounds, next-hour model)
+uv run python -m pytest -q                    # 21 tests (estimators, no look-ahead, rules, AMM ranges, quote tapes, latency bounds, market-corrected EWMA)
 
 # 2) app: UI + API (uses the devnet program by default)
 cd ../app && npm ci
@@ -235,7 +244,7 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 
 ```
 engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range backtest (amm.py),
-          next-hour BTC/SOL/news model (harx.py, market.py, news.py), CLI
+          market-corrected EWMA for the next hour (mcewma.py, market.py), CLI
 program/  Anchor programs vol_oracle and example_amm (sample CPI integration) + LiteSVM tests
 app/      Next.js 16: pages (risk feed, pool, calibration, onchain, for AMMs, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range)
 ```

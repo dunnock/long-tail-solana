@@ -46,9 +46,9 @@ pub mod vol_oracle {
         instructions::publish::handle_publish(ctx, pool, values)
     }
 
-    /// Next-hour sigma from the off-chain BTC/SOL/news model (ModelFeed, seeds [b"model", pool]).
-    pub fn publish_model(ctx: Context<PublishModel>, pool: Pubkey, values: ModelValues) -> Result<()> {
-        instructions::publish_model::handle_publish_model(ctx, pool, values)
+    /// Next-hour sigma, EWMA and market-corrected EWMA in one call (HourFeed, seeds [b"hour", pool]).
+    pub fn publish_hour(ctx: Context<PublishHour>, pool: Pubkey, values: HourValues) -> Result<()> {
+        instructions::publish_hour::handle_publish_hour(ctx, pool, values)
     }
 
     pub fn quote(ctx: Context<Quote>, pool: Pubkey, collateral_value: u64) -> Result<u64> {

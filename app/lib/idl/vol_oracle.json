@@ -224,19 +224,19 @@
       ]
     },
     {
-      "name": "publish_model",
+      "name": "publish_hour",
       "docs": [
-        "Next-hour sigma from the off-chain BTC/SOL/news model (ModelFeed, seeds [b\"model\", pool])."
+        "Next-hour sigma, EWMA and market-corrected EWMA in one call (HourFeed, seeds [b\"hour\", pool])."
       ],
       "discriminator": [
-        71,
-        49,
-        178,
-        147,
-        231,
-        157,
-        236,
-        45
+        203,
+        129,
+        69,
+        97,
+        36,
+        106,
+        46,
+        25
       ],
       "accounts": [
         {
@@ -263,18 +263,17 @@
           }
         },
         {
-          "name": "model",
+          "name": "hour",
           "writable": true,
           "pda": {
             "seeds": [
               {
                 "kind": "const",
                 "value": [
-                  109,
+                  104,
                   111,
-                  100,
-                  101,
-                  108
+                  117,
+                  114
                 ]
               },
               {
@@ -298,7 +297,7 @@
           "name": "values",
           "type": {
             "defined": {
-              "name": "ModelValues"
+              "name": "HourValues"
             }
           }
         }
@@ -688,16 +687,16 @@
       ]
     },
     {
-      "name": "ModelFeed",
+      "name": "HourFeed",
       "discriminator": [
-        44,
-        98,
-        248,
-        95,
-        181,
-        226,
-        44,
-        67
+        126,
+        143,
+        110,
+        112,
+        105,
+        245,
+        119,
+        145
       ]
     },
     {
@@ -729,16 +728,16 @@
   ],
   "events": [
     {
-      "name": "ModelPublished",
+      "name": "HourPublished",
       "discriminator": [
-        55,
+        18,
+        2,
+        214,
+        39,
+        94,
+        1,
         100,
-        14,
-        140,
-        117,
-        242,
-        43,
-        186
+        143
       ]
     },
     {
@@ -792,7 +791,7 @@
     {
       "code": 6004,
       "name": "BadFeedValue",
-      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; model: sigma_1h > 0, lags > 0, fitted_at not in the future)"
+      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; hour feed: both sigmas > 0, fitted_at not in the future)"
     },
     {
       "code": 6005,
@@ -910,11 +909,12 @@
       }
     },
     {
-      "name": "ModelFeed",
+      "name": "HourFeed",
       "docs": [
-        "Next-hour volatility from the off-chain BTC/SOL/news model (engine/longtail/harx.py):",
-        "seeds [b\"model\", pool]. Published only while at least one subscription is active.",
-        "Sigmas are in basis points of price over the horizon (not annualised)."
+        "Next-hour volatility, published in one call: the EWMA forecast and the market-corrected EWMA",
+        "(EWMA x a correction from BTC's and SOL's current vol, engine/longtail/mcewma.py).",
+        "Seeds [b\"hour\", pool]. Published only while at least one subscription is active.",
+        "Sigmas are in basis points of price over the next hour."
       ],
       "type": {
         "kind": "struct",
@@ -924,48 +924,17 @@
             "type": "pubkey"
           },
           {
-            "name": "sigma_1h_bps",
-            "docs": [
-              "next-hour sigma: the model's main output (hold-out results: app /calibration, model.json)"
-            ],
+            "name": "ewma_1h_bps",
             "type": "u32"
           },
           {
-            "name": "sigma_24h_bps",
-            "docs": [
-              "next-24h sigma from the model's recursion (experimental; VolFeed keeps the calibrated 24h sigma)"
-            ],
+            "name": "mc_ewma_1h_bps",
             "type": "u32"
-          },
-          {
-            "name": "btc_sigma_1h_bps",
-            "docs": [
-              "the model's own next-hour forecasts for BTC and SOL (inputs, for transparency)"
-            ],
-            "type": "u32"
-          },
-          {
-            "name": "sol_sigma_1h_bps",
-            "type": "u32"
-          },
-          {
-            "name": "news_age_h",
-            "docs": [
-              "hours since the last coin-specific CoinGecko news item; u16::MAX = none in the last ~2 days"
-            ],
-            "type": "u16"
-          },
-          {
-            "name": "lags",
-            "docs": [
-              "lags N of the fitted model"
-            ],
-            "type": "u8"
           },
           {
             "name": "fitted_at",
             "docs": [
-              "when the coefficients were fitted (unix s)"
+              "when the market-correction coefficients were fitted (unix s)"
             ],
             "type": "i64"
           },
@@ -989,7 +958,7 @@
       }
     },
     {
-      "name": "ModelPublished",
+      "name": "HourPublished",
       "type": {
         "kind": "struct",
         "fields": [
@@ -998,48 +967,28 @@
             "type": "pubkey"
           },
           {
-            "name": "sigma_1h_bps",
+            "name": "ewma_1h_bps",
             "type": "u32"
           },
           {
-            "name": "sigma_24h_bps",
+            "name": "mc_ewma_1h_bps",
             "type": "u32"
-          },
-          {
-            "name": "news_age_h",
-            "type": "u16"
           }
         ]
       }
     },
     {
-      "name": "ModelValues",
+      "name": "HourValues",
       "type": {
         "kind": "struct",
         "fields": [
           {
-            "name": "sigma_1h_bps",
+            "name": "ewma_1h_bps",
             "type": "u32"
           },
           {
-            "name": "sigma_24h_bps",
+            "name": "mc_ewma_1h_bps",
             "type": "u32"
-          },
-          {
-            "name": "btc_sigma_1h_bps",
-            "type": "u32"
-          },
-          {
-            "name": "sol_sigma_1h_bps",
-            "type": "u32"
-          },
-          {
-            "name": "news_age_h",
-            "type": "u16"
-          },
-          {
-            "name": "lags",
-            "type": "u8"
           },
           {
             "name": "fitted_at",
@@ -1303,9 +1252,9 @@
       "value": "[102, 101, 101, 100]"
     },
     {
-      "name": "MODEL_SEED",
+      "name": "HOUR_SEED",
       "type": "bytes",
-      "value": "[109, 111, 100, 101, 108]"
+      "value": "[104, 111, 117, 114]"
     },
     {
       "name": "SUB_SEED",

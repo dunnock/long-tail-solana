@@ -11,11 +11,12 @@ import { useSubscription } from "@/components/useSubscription";
 import { fixed, pct } from "@/lib/format";
 import type { Quotes, Snapshot } from "@/lib/types";
 import { px } from "@/components/QuoteBands";
+import AmmByCoin, { type AmmPoolRow } from "@/components/AmmByCoin";
 
 type Pt = { t: number; price: number; sigma24_forecast: number | null };
 type Detail = { pool: string; symbol: string; series: Pt[] };
 type Cmp = { in_range_diff: number; in_range_t: number; pools_more_in_range: number; efficiency_gain: number; efficiency_t: number; pools_more_efficient: number };
-type ByK = { n_pools: number; mean_width_dynamic: number; in_range_dynamic: number; in_range_static_mean: number; in_range_static_eq: number; in_range_shuffled: number; vs_static_mean: Cmp; vs_static_eq: Cmp; vs_shuffled: Cmp };
+type ByK = { n_pools: number; mean_width_dynamic: number; in_range_dynamic: number; in_range_static_mean: number; in_range_static_eq: number; in_range_shuffled: number; vs_static_mean: Cmp; vs_static_eq: Cmp; vs_shuffled: Cmp; pools?: AmmPoolRow[] };
 type Amm = { protocol: { recenter_hours: number; period: string; variants_tried: number }; by_k: Record<string, ByK> };
 
 const KS = [1.5, 2, 3];
@@ -197,6 +198,12 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
               not as a yield booster; IL and re-centring costs are not in this test.
             </div>
           </div>
+          {bt.pools?.length ? (
+            <>
+              <h2 className="mt">Coin by coin</h2>
+              <AmmByCoin pools={bt.pools} k={k} />
+            </>
+          ) : null}
         </>
       )}
 

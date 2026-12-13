@@ -1,10 +1,10 @@
-"""BTC/SOL/news next-hour model (harx.py), market bars (market.py) and news times (news.py)."""
+"""Market-corrected EWMA (mcewma.py) and the BTC/SOL hourly bars (market.py)."""
 import math
 
 import numpy as np
 import pandas as pd
 
-from longtail import harx, market, news
+from longtail import market, mcewma
 from longtail.vol import to_frame
 
 START = 1_700_000_000 // 3600 * 3600
@@ -26,88 +26,65 @@ def market_frames(n: int):
     return btc_sig, {"btc": to_frame(rows_with_sigma(btc_sig, 1)), "sol": to_frame(rows_with_sigma(1.5 * btc_sig, 2))}
 
 
-def test_glm_recovers_multiplicative_coefficients():
+def test_glm_recovers_multiplicative_coefficients_with_offset():
     rng = np.random.default_rng(0)
     n = 50_000
-    X = np.column_stack([np.ones(n), rng.normal(size=n), rng.uniform(size=n)])
-    beta = np.array([-6.0, 0.5, 1.0])
-    y = np.exp(X @ beta) * rng.gamma(2.0, 0.5, size=n)  # mean-one noise
-    b = harx._glm(X, y)
-    assert np.allclose(b, beta, atol=0.05), b
+    X = np.column_stack([np.ones(n), rng.normal(size=n)])
+    off = rng.normal(-6, 1, size=n)
+    beta = np.array([0.3, 0.5])
+    y = np.exp(off + X @ beta) * rng.gamma(2.0, 0.5, size=n)  # mean-one noise
+    assert np.allclose(mcewma._glm(X, y, off), beta, atol=0.05)
 
 
-def test_hours_since_news_counts_only_news_known_at_the_close():
-    idx = pd.date_range(pd.Timestamp(START, unit="s", tz="UTC"), periods=3, freq="h")
-    close0 = START + 3600
-    hs = harx.hours_since_news(idx, [close0])  # posted exactly at the close of bar 0
-    assert hs[0] == 0 and hs[1] == 1 and hs[2] == 2
-    hs = harx.hours_since_news(idx, [close0 + 1])  # one second later: unknown at bar 0's close
-    assert np.isinf(hs[0]) and hs[1] < 1
-    assert np.isinf(harx.hours_since_news(idx, [])).all()
-
-
-def test_recursion_is_scale_free_and_sums_the_steps():
-    n = 400
-    idx = pd.date_range(pd.Timestamp(START, unit="s", tz="UTC"), periods=n, freq="h")
-    px = pd.DataFrame({"own": 1e-4, "btc": 2e-5, "sol": 3e-5}, index=idx)
+def test_zero_correction_is_the_ewma_and_scale_free():
+    n = 600
+    _, mk = market_frames(n)
+    own = to_frame(rows_with_sigma(np.full(n, 0.01), 3))
+    px = mcewma.proxies(own, mk)
     N = 2
-    model = {"N": N, "spec": (True, False), "scale": {"1h": 1.0, "24h": 1.0}, "eqs": {}}
-    for eq in ("own", "btc", "sol"):
-        model["eqs"][eq] = np.r_[0.0, np.full(len(harx.names(N, (True, False), eq)) - 1, 0.3)]
-    G = harx.recursive(harx.Series(px), model, 24)
-    ok = np.isfinite(G)
-    assert ok.sum() > 200 and np.allclose(G[ok], 24 * 1e-4)  # flat history: every step predicts the 7-day mean
-    G10 = harx.recursive(harx.Series(px.assign(own=1e-3)), model, 24)
-    assert np.allclose(G10[ok], 10 * G[ok])  # 10x the own variance -> 10x the forecast
+    zero = {"N": N, "use_mkt": True, "beta": np.zeros(len(mcewma.names(N, True)))}
+    F = mcewma.forecast(px, zero)
+    ok = np.isfinite(F) & np.isfinite(px["ewma"].to_numpy())
+    ok[: mcewma._first(N)] = False
+    np.testing.assert_allclose(F[ok], px["ewma"].to_numpy()[ok])  # all-zero correction = plain EWMA
+    some = {**zero, "beta": np.linspace(-0.3, 0.3, len(zero["beta"]))}
+    some["beta"][mcewma.names(N, True).index("flat_share_24h")] = 0.0  # the flat-hour share uses an absolute 10 bp line
+    big = to_frame([[r[0], r[1] ** 3, r[2] ** 3, r[3] ** 3, r[4] ** 3, r[5]] for r in rows_with_sigma(np.full(n, 0.01), 3)])
+    F1, F3 = mcewma.forecast(px, some), mcewma.forecast(mcewma.proxies(big, mk), some)
+    unfloored = ok & (px["own"] > mcewma.FLOOR).rolling(N).min().fillna(0).astype(bool).to_numpy()
+    assert unfloored.sum() > 300
+    # 3x the log moves -> 9x the variance forecast (hours whose own lags sit on the floor excepted)
+    np.testing.assert_allclose(F3[unfloored], 9 * F1[unfloored], rtol=1e-9)
 
 
-def test_a_missing_hour_voids_only_its_windows():
-    idx = pd.date_range(pd.Timestamp(START, unit="s", tz="UTC"), periods=600, freq="h")
-    px = pd.DataFrame({"own": 1e-4, "btc": 2e-5, "sol": 3e-5}, index=idx)
-    px.iloc[100, 1] = np.nan
-    model = {"N": 1, "spec": (True, False), "scale": {"1h": 1.0, "24h": 1.0},
-             "eqs": {eq: np.zeros(len(harx.names(1, (True, False), eq))) for eq in ("own", "btc", "sol")}}
-    F = harx.forecast(harx.Series(px), model, "1h")
-    assert np.isnan(F[150]) and np.isfinite(F[100 + 168 + 1:]).all()
-
-
-def test_model_forecasts_use_past_data_only():
+def test_forecasts_use_past_data_only():
     n = 900
     btc_sig, mk = market_frames(n)
     own = to_frame(rows_with_sigma(3 * np.r_[btc_sig[0], btc_sig[:-1]], 4))
-    ev = [START + 3600 * 300 + 17]
-    s = harx.Series(harx.proxies(own, mk), events=ev)
-    N = 3
-    m = harx.fit([(s, np.arange(s.T) < 600)], (harx.Series(pd.DataFrame(
-        {k: harx.bar_variances(mk[k])["gk"].clip(lower=harx.FLOOR) for k in ("btc", "sol")}), ("btc", "sol")),
-        np.arange(n - 1) < 600), N, (True, True))
-    m["scale"] = {"1h": 1.0, "24h": 1.0}
+    px = mcewma.proxies(own, mk)
+    m = mcewma.fit([(px, np.arange(len(px)) < 600)], 3, True)
     cut = 700
-    mk_cut = {k: v.iloc[:cut] for k, v in mk.items()}
-    s_cut = harx.Series(harx.proxies(own.iloc[:cut], mk_cut), events=ev)
-    for hz in ("1h", "24h"):
-        full, part = harx.forecast(s, m, hz), harx.forecast(s_cut, m, hz)
-        ok = np.isfinite(part)
-        assert ok.sum() > 400
-        np.testing.assert_allclose(full[: len(part)][ok], part[ok], rtol=1e-9)
+    px_cut = mcewma.proxies(own.iloc[:cut], {k: v.iloc[:cut] for k, v in mk.items()})
+    full, part = mcewma.forecast(px, m), mcewma.forecast(px_cut, m)
+    ok = np.isfinite(part)
+    assert ok.sum() > 400
+    np.testing.assert_allclose(full[: len(part)][ok], part[ok], rtol=1e-9)
 
 
-def test_run_market_terms_help_when_btc_leads_and_report_is_complete(monkeypatch):
-    monkeypatch.setattr(harx, "N_GRID", (1, 2))
+def test_run_market_terms_help_when_btc_leads(monkeypatch):
+    monkeypatch.setattr(mcewma, "N_GRID", (1, 2))
     n = 1500
     btc_sig, mk = market_frames(n)
     lead = np.r_[btc_sig[0], btc_sig[:-1]]  # the token's vol follows BTC's with a one-hour lag
     frames = {f"pool{i}": to_frame(rows_with_sigma(3 * lead, 10 + i)) for i in range(4)}
-    events = {"pool0": [START + 3600 * h for h in range(50, n, 97)]}
-    rep, live = harx.run(frames, mk, events)
+    rep, live = mcewma.run(frames, mk)
     hold = rep["horizons"]["1h"]["holdout"]
-    assert hold["models"]["harx"]["qlike"] < hold["models"]["own_only"]["qlike"]
-    assert hold["models"]["harx"]["qlike"] < hold["models"]["cc"]["qlike"]
-    assert set(hold["dm"]) == set(harx.COMPARE) and "p_holm" in hold["dm"]["ewma"]
-    assert rep["protocol"]["variants_tried"] == 2 * len(harx.SPECS) and rep["n_pools_with_news"] == 1
-    assert live["N"] in (1, 2) and live["scale"]["1h"] == 1.0
-    sig = harx.latest(frames["pool0"], mk, harx.from_json(harx.to_json(live)), events["pool0"])
-    assert 0.001 < sig["1h"] < 0.2 and 0.005 < sig["24h"] < 1.0
+    assert hold["models"]["mc_ewma"]["qlike"] < hold["models"]["ewma"]["qlike"]
+    assert hold["models"]["mc_ewma"]["qlike"] < hold["models"]["own_corr"]["qlike"]
+    assert set(hold["dm"]) == set(mcewma.COMPARE) and "p_holm" in hold["dm"]["ewma"]
+    assert rep["protocol"]["variants_tried"] == 2 * len(mcewma.SPECS) and live["N"] in (1, 2)
+    s = mcewma.latest(frames["pool0"], mk, mcewma.from_json(mcewma.to_json(live)))
+    assert 0.001 < s < 0.2
 
 
 def test_market_fetch_moves_end_stamps_to_bar_start():
@@ -122,21 +99,7 @@ def test_market_fetch_moves_end_stamps_to_bar_start():
     assert len(df) == 3
 
 
-def test_news_classifier_keeps_coin_specific_titles():
-    items = [
-        {"title": "Raydium launches new launchpad", "posted_at": "2026-12-01T10:00:00Z", "related_coin_ids": ["raydium"]},
-        {"title": "RAY rallies 12% after listing", "posted_at": "2026-12-01T11:00:00Z", "related_coin_ids": ["raydium"]},
-        {"title": "Top 10 altcoins this week: Raydium, Jupiter", "posted_at": "2026-12-01T12:00:00Z",
-         "related_coin_ids": ["raydium"]},
-        {"title": "Solana DEX volumes climb", "posted_at": "2026-12-01T13:00:00Z", "related_coin_ids": ["raydium"]},
-        {"title": "Raydium launches new launchpad", "posted_at": "2026-12-01T14:00:00Z", "related_coin_ids": ["raydium"]},
-    ]
-    t = news.event_times(items, "Raydium", "RAY")
-    assert len(t) == 2 and t[0] < t[1]
-    assert news.alias_rx("Act I", "ACT").search("ACT is a common word") is None
-
-
 def test_sign_test():
-    assert harx.sign_test(5, 10) == 1.0
-    assert harx.sign_test(62, 85) < 1e-4
-    assert abs(harx.sign_test(0, 3) - 0.25) < 1e-12
+    assert mcewma.sign_test(5, 10) == 1.0
+    assert mcewma.sign_test(62, 85) < 1e-4
+    assert abs(mcewma.sign_test(0, 3) - 0.25) < 1e-12
