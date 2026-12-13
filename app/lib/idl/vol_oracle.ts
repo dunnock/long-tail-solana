@@ -230,6 +230,87 @@ export type VolOracle = {
       ]
     },
     {
+      "name": "publishModel",
+      "docs": [
+        "Next-hour sigma from the off-chain BTC/SOL/news model (ModelFeed, seeds [b\"model\", pool])."
+      ],
+      "discriminator": [
+        71,
+        49,
+        178,
+        147,
+        231,
+        157,
+        236,
+        45
+      ],
+      "accounts": [
+        {
+          "name": "publisher",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "model",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  100,
+                  101,
+                  108
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "values",
+          "type": {
+            "defined": {
+              "name": "modelValues"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "quote",
       "discriminator": [
         149,
@@ -613,6 +694,19 @@ export type VolOracle = {
       ]
     },
     {
+      "name": "modelFeed",
+      "discriminator": [
+        44,
+        98,
+        248,
+        95,
+        181,
+        226,
+        44,
+        67
+      ]
+    },
+    {
       "name": "subscription",
       "discriminator": [
         64,
@@ -640,6 +734,19 @@ export type VolOracle = {
     }
   ],
   "events": [
+    {
+      "name": "modelPublished",
+      "discriminator": [
+        55,
+        100,
+        14,
+        140,
+        117,
+        242,
+        43,
+        186
+      ]
+    },
     {
       "name": "published",
       "discriminator": [
@@ -691,7 +798,7 @@ export type VolOracle = {
     {
       "code": 6004,
       "name": "badFeedValue",
-      "msg": "Haircut must be <= 10000 bps and tier <= 3"
+      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; model: sigma_1h > 0, lags > 0, fitted_at not in the future)"
     },
     {
       "code": 6005,
@@ -804,6 +911,145 @@ export type VolOracle = {
           {
             "name": "reserveUsd",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "modelFeed",
+      "docs": [
+        "Next-hour volatility from the off-chain BTC/SOL/news model (engine/longtail/harx.py):",
+        "seeds [b\"model\", pool]. Published only while at least one subscription is active.",
+        "Sigmas are in basis points of price over the horizon (not annualised)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma1hBps",
+            "docs": [
+              "next-hour sigma: the model's main output (hold-out results: app /calibration, model.json)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "sigma24hBps",
+            "docs": [
+              "next-24h sigma from the model's recursion (experimental; VolFeed keeps the calibrated 24h sigma)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "btcSigma1hBps",
+            "docs": [
+              "the model's own next-hour forecasts for BTC and SOL (inputs, for transparency)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "solSigma1hBps",
+            "type": "u32"
+          },
+          {
+            "name": "newsAgeH",
+            "docs": [
+              "hours since the last coin-specific CoinGecko news item; u16::MAX = none in the last ~2 days"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "lags",
+            "docs": [
+              "lags N of the fitted model"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "fittedAt",
+            "docs": [
+              "when the coefficients were fitted (unix s)"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "updates",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "modelPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma1hBps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma24hBps",
+            "type": "u32"
+          },
+          {
+            "name": "newsAgeH",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "modelValues",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "sigma1hBps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma24hBps",
+            "type": "u32"
+          },
+          {
+            "name": "btcSigma1hBps",
+            "type": "u32"
+          },
+          {
+            "name": "solSigma1hBps",
+            "type": "u32"
+          },
+          {
+            "name": "newsAgeH",
+            "type": "u16"
+          },
+          {
+            "name": "lags",
+            "type": "u8"
+          },
+          {
+            "name": "fittedAt",
+            "type": "i64"
           }
         ]
       }
@@ -1061,6 +1307,11 @@ export type VolOracle = {
       "name": "feedSeed",
       "type": "bytes",
       "value": "[102, 101, 101, 100]"
+    },
+    {
+      "name": "modelSeed",
+      "type": "bytes",
+      "value": "[109, 111, 100, 101, 108]"
     },
     {
       "name": "subSeed",

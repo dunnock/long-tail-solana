@@ -12,9 +12,19 @@ export type PoolRec = {
     holders?: number | null; mint_authority?: string; freeze_authority?: string; is_honeypot?: string;
     dev_holding_pct?: number | null;
   };
+  // BTC/SOL/news model (engine/longtail/harx.py); absent in snapshots made before it existed
+  sigma_model?: { "1h": number | null; "24h": number | null };
+  news_hours_ago?: number | null;
+  model_inputs?: { btc_1h: number | null; sol_1h: number | null };
 };
-export type Snapshot = { generated_at: number; pools: PoolRec[]; flag_bits: Record<string, number>; attribution: string };
-export type SeriesRow = { t: number; price: number | null; sigma24_forecast: number | null; sigma24_realised: number | null; volume: number | null };
+export type Snapshot = {
+  generated_at: number; pools: PoolRec[]; flag_bits: Record<string, number>; attribution: string;
+  model?: { fitted_at: number | null; lags: number | null };
+};
+export type SeriesRow = {
+  t: number; price: number | null; sigma24_forecast: number | null; sigma24_realised: number | null; volume: number | null;
+  sigma1_ewma?: number | null; sigma1_model?: number | null;
+};
 export type PoolDetail = PoolRec & { series: SeriesRow[] };
 
 // quotes.json (engine/longtail/quotes.py): 24h bid/ask bands per pool

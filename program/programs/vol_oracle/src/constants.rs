@@ -12,3 +12,5 @@ pub const MAX_DAYS: u16 = 366;
 /// a feed older than this is stale: `quote` refuses it
 pub const MAX_FEED_AGE_SECS: i64 = 3 * 3_600;
 pub const BPS: u64 = 10_000;
+#[constant]
+pub const MODEL_SEED: &[u8] = b"model";

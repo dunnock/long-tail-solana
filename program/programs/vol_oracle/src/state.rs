@@ -104,3 +104,48 @@ pub struct VolRange {
     pub flags: u16,
     pub updated_at: i64,
 }
+
+/// Next-hour volatility from the off-chain BTC/SOL/news model (engine/longtail/harx.py):
+/// seeds [b"model", pool]. Published only while at least one subscription is active.
+/// Sigmas are in basis points of price over the horizon (not annualised).
+#[account]
+#[derive(InitSpace)]
+pub struct ModelFeed {
+    pub pool: Pubkey,
+    /// next-hour sigma: the model's main output (hold-out results: app /calibration, model.json)
+    pub sigma_1h_bps: u32,
+    /// next-24h sigma from the model's recursion (experimental; VolFeed keeps the calibrated 24h sigma)
+    pub sigma_24h_bps: u32,
+    /// the model's own next-hour forecasts for BTC and SOL (inputs, for transparency)
+    pub btc_sigma_1h_bps: u32,
+    pub sol_sigma_1h_bps: u32,
+    /// hours since the last coin-specific CoinGecko news item; u16::MAX = none in the last ~2 days
+    pub news_age_h: u16,
+    /// lags N of the fitted model
+    pub lags: u8,
+    /// when the coefficients were fitted (unix s)
+    pub fitted_at: i64,
+    pub updated_at: i64,
+    pub slot: u64,
+    pub updates: u32,
+    pub bump: u8,
+}
+
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
+pub struct ModelValues {
+    pub sigma_1h_bps: u32,
+    pub sigma_24h_bps: u32,
+    pub btc_sigma_1h_bps: u32,
+    pub sol_sigma_1h_bps: u32,
+    pub news_age_h: u16,
+    pub lags: u8,
+    pub fitted_at: i64,
+}
+
+#[event]
+pub struct ModelPublished {
+    pub pool: Pubkey,
+    pub sigma_1h_bps: u32,
+    pub sigma_24h_bps: u32,
+    pub news_age_h: u16,
+}

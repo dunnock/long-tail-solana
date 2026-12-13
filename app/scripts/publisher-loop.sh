@@ -2,7 +2,9 @@
 # Hourly publisher: refresh the engine snapshot from CoinGecko, then write VolFeed PDAs.
 #   COINGECKO_API_KEY=... PUBLISHER_KEYPAIR=... ./app/scripts/publisher-loop.sh
 # LIVE_DATA (default: app/public/data) is where the snapshot goes; point it elsewhere to keep the repo clean.
-# One engine run is ~700 CoinGecko calls (~17k/day); feeds older than 3 h are refused by `quote`.
+# One engine run is ~900 CoinGecko calls (bars ~600, token info, live news ~2 per real pool, BTC/SOL 2); the daily model
+# refit adds the news history (cached by 90-day window). Feeds older than 3 h are refused by `quote`.
+# Model feeds (ModelFeed) are written only while at least one subscription is active (FORCE_MODEL_PUBLISH=1 overrides).
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${LIVE_DATA:-$ROOT/app/public/data}"

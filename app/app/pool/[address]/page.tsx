@@ -130,6 +130,40 @@ export default function PoolPage() {
             </div>
           )}
 
+          {rec.sigma_model && rec.sigma_model["1h"] !== null && (
+            <div className="grid g2 mt">
+              <div className="panel">
+                <h3>Next hour: own vol + BTC + SOL + news model</h3>
+                <div className="kv">
+                  <span className="k">σ next hour, model</span><span className="v">{pct(rec.sigma_model["1h"], 2)}</span>
+                  <span className="k">σ next hour, EWMA</span><span className="v">{pct(rec.sigma_by_model?.["1h"]?.ewma ?? null, 2)}</span>
+                  <span className="k">σ next 24 h, model recursion</span><span className="v">{pct(rec.sigma_model["24h"], 2)} <span className="muted small">(experimental)</span></span>
+                  <span className="k">BTC / SOL next hour</span><span className="v">{pct(rec.model_inputs?.btc_1h ?? null, 2)} / {pct(rec.model_inputs?.sol_1h ?? null, 2)}</span>
+                  <span className="k">coin news</span><span className="v">{rec.news_hours_ago == null ? "none in the last 2 days" : `${Math.floor(rec.news_hours_ago)} h ago`}</span>
+                </div>
+                <p className="muted small">Published onchain (ModelFeed, seeds [&quot;model&quot;, pool]) while at least one subscription is active. How it was tested: <Link href="/calibration">Are the numbers right?</Link></p>
+              </div>
+              {series.some((r) => r.sigma1_model != null) && (
+                <div className="panel">
+                  <h3>σ next hour, last 7 days: model vs EWMA (%)</h3>
+                  <div className="chart">
+                    <ResponsiveContainer>
+                      <ComposedChart data={series.slice(-168).map((r) => ({ t: r.t, m: r.sigma1_model != null ? r.sigma1_model * 100 : null, e: r.sigma1_ewma != null ? r.sigma1_ewma * 100 : null }))}>
+                        <CartesianGrid stroke="#232d3b" vertical={false} />
+                        <XAxis dataKey="t" tickFormatter={day} stroke="#8b98a9" fontSize={11} minTickGap={40} />
+                        <YAxis stroke="#8b98a9" fontSize={11} width={40} />
+                        <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} labelFormatter={(t) => new Date(Number(t) * 1000).toUTCString()} formatter={(v) => `${Number(v).toFixed(2)}%`} />
+                        <Line dataKey="e" stroke="#8b98a9" dot={false} strokeWidth={1} isAnimationActive={false} name="EWMA" />
+                        <Line dataKey="m" stroke="#5ec8a0" dot={false} strokeWidth={2} isAnimationActive={false} name="model" />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="legend"><span><i style={{ background: "#5ec8a0" }} />model</span><span><i style={{ background: "#8b98a9" }} />EWMA (λ 0.94)</span></div>
+                </div>
+              )}
+            </div>
+          )}
+
           {quotes?.pools[address] && (
             <div className="mt"><QuoteBands q={quotes.pools[address]} generatedAt={quotes.generated_at} /></div>
           )}

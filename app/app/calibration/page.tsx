@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { CartesianGrid, Legend, Line, ResponsiveContainer, ComposedChart, Tooltip, XAxis, YAxis } from "recharts";
 import { pct, fixed } from "@/lib/format";
+import { ModelPanel } from "@/components/ModelPanel";
 
 type M = { qlike: number; mse_var: number; bias_ratio: number; median_rv_over_f: number; hit95: number; hit99: number; q99_absz: number; hit99_k99?: number; pool_win_share_vs_cc?: number };
 type Eval = { n_obs: number; n_pools: number; models: Record<string, M>; dm_vs_cc: Record<string, { mean_diff: number; t: number; p: number; p_holm?: number }> };
@@ -119,6 +120,8 @@ export default function Calibration() {
           Realised variance = sum of squared hourly log returns over the next h hours. Code: <code>engine/longtail/calibrate.py</code>.
         </div>
       </div>
+
+      <ModelPanel />
     </>
   );
 }

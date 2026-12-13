@@ -10,7 +10,7 @@ pub enum OracleError {
     BadDays,
     #[msg("Arithmetic overflow")]
     Overflow,
-    #[msg("Haircut must be <= 10000 bps and tier <= 3")]
+    #[msg("Bad feed value (haircut <= 10000 bps, tier <= 3; model: sigma_1h > 0, lags > 0, fitted_at not in the future)")]
     BadFeedValue,
     #[msg("Withdrawal would leave the treasury below rent exemption")]
     InsufficientFunds,

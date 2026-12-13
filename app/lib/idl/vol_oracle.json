@@ -224,6 +224,87 @@
       ]
     },
     {
+      "name": "publish_model",
+      "docs": [
+        "Next-hour sigma from the off-chain BTC/SOL/news model (ModelFeed, seeds [b\"model\", pool])."
+      ],
+      "discriminator": [
+        71,
+        49,
+        178,
+        147,
+        231,
+        157,
+        236,
+        45
+      ],
+      "accounts": [
+        {
+          "name": "publisher",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "model",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  109,
+                  111,
+                  100,
+                  101,
+                  108
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "values",
+          "type": {
+            "defined": {
+              "name": "ModelValues"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "quote",
       "discriminator": [
         149,
@@ -607,6 +688,19 @@
       ]
     },
     {
+      "name": "ModelFeed",
+      "discriminator": [
+        44,
+        98,
+        248,
+        95,
+        181,
+        226,
+        44,
+        67
+      ]
+    },
+    {
       "name": "Subscription",
       "discriminator": [
         64,
@@ -634,6 +728,19 @@
     }
   ],
   "events": [
+    {
+      "name": "ModelPublished",
+      "discriminator": [
+        55,
+        100,
+        14,
+        140,
+        117,
+        242,
+        43,
+        186
+      ]
+    },
     {
       "name": "Published",
       "discriminator": [
@@ -685,7 +792,7 @@
     {
       "code": 6004,
       "name": "BadFeedValue",
-      "msg": "Haircut must be <= 10000 bps and tier <= 3"
+      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; model: sigma_1h > 0, lags > 0, fitted_at not in the future)"
     },
     {
       "code": 6005,
@@ -798,6 +905,145 @@
           {
             "name": "reserve_usd",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ModelFeed",
+      "docs": [
+        "Next-hour volatility from the off-chain BTC/SOL/news model (engine/longtail/harx.py):",
+        "seeds [b\"model\", pool]. Published only while at least one subscription is active.",
+        "Sigmas are in basis points of price over the horizon (not annualised)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma_1h_bps",
+            "docs": [
+              "next-hour sigma: the model's main output (hold-out results: app /calibration, model.json)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "docs": [
+              "next-24h sigma from the model's recursion (experimental; VolFeed keeps the calibrated 24h sigma)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "btc_sigma_1h_bps",
+            "docs": [
+              "the model's own next-hour forecasts for BTC and SOL (inputs, for transparency)"
+            ],
+            "type": "u32"
+          },
+          {
+            "name": "sol_sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "news_age_h",
+            "docs": [
+              "hours since the last coin-specific CoinGecko news item; u16::MAX = none in the last ~2 days"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "lags",
+            "docs": [
+              "lags N of the fitted model"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "fitted_at",
+            "docs": [
+              "when the coefficients were fitted (unix s)"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "updates",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ModelPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "news_age_h",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "ModelValues",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "btc_sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sol_sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "news_age_h",
+            "type": "u16"
+          },
+          {
+            "name": "lags",
+            "type": "u8"
+          },
+          {
+            "name": "fitted_at",
+            "type": "i64"
           }
         ]
       }
@@ -1055,6 +1301,11 @@
       "name": "FEED_SEED",
       "type": "bytes",
       "value": "[102, 101, 101, 100]"
+    },
+    {
+      "name": "MODEL_SEED",
+      "type": "bytes",
+      "value": "[109, 111, 100, 101, 108]"
     },
     {
       "name": "SUB_SEED",

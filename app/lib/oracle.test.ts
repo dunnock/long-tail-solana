@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { BorshAccountsCoder, BorshInstructionCoder, BN, type Idl } from "@anchor-lang/core";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import idl from "./idl/vol_oracle.json";
-import { decodeConfig, decodeFeed, decodeSubscription, decodeVolRange, encodeInitialize, encodePublish, encodeQuote, encodeSubscribe, encodeSubscribeFor, encodeVolRange, encodeWithdraw } from "./oracle";
+import { decodeConfig, decodeFeed, decodeModel, decodeSubscription, encodePublishModel, decodeVolRange, encodeInitialize, encodePublish, encodeQuote, encodeSubscribe, encodeSubscribeFor, encodeVolRange, encodeWithdraw } from "./oracle";
 
 const ix = new BorshInstructionCoder(idl as unknown as Idl);
 const acc = new BorshAccountsCoder(idl as unknown as Idl);
@@ -56,6 +56,20 @@ test("account decoders match Anchor", async () => {
     tier: 2, model: 1, flags: 513, reserveUsd: 9_000_000, updatedAt: 1_797_000_001, slot: 400_000_000, updates: 9,
   });
   assert.throws(() => decodeFeed(cfg), /not a VolFeed/);
+});
+
+test("model feed codecs match Anchor", async () => {
+  const pool = pk();
+  const v = { sigma_1h_bps: 140, sigma_24h_bps: 700, btc_sigma_1h_bps: 35, sol_sigma_1h_bps: 60, news_age_h: 65535, lags: 24 };
+  assert.deepEqual(encodePublishModel(pool, { ...v, fitted_at: BigInt(1_797_000_000) }),
+    ix.encode("publish_model", { pool, values: { ...v, fitted_at: new BN(1_797_000_000) } }));
+  const m = await acc.encode("ModelFeed", { pool, ...v, news_age_h: 3, fitted_at: new BN(1_797_000_000),
+    updated_at: new BN(1_797_000_100), slot: new BN(400_000_000), updates: 2, bump: 255 });
+  assert.deepEqual(decodeModel(m), { pool: pool.toBase58(), sigma1hBps: 140, sigma24hBps: 700, btcSigma1hBps: 35, solSigma1hBps: 60,
+    newsAgeH: 3, lags: 24, fittedAt: 1_797_000_000, updatedAt: 1_797_000_100, slot: 400_000_000, updates: 2 });
+  const none = await acc.encode("ModelFeed", { pool, ...v, fitted_at: new BN(1), updated_at: new BN(2), slot: new BN(3), updates: 1, bump: 1 });
+  assert.equal(decodeModel(none).newsAgeH, null);
+  assert.throws(() => encodePublishModel(pool, { ...v, news_age_h: 70_000, fitted_at: BigInt(1) }), RangeError);
 });
 
 test("PDAs use the documented seeds", () => {

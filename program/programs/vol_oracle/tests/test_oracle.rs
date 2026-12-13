@@ -9,7 +9,7 @@ use {
     solana_message::{Message, VersionedMessage},
     solana_signer::Signer,
     solana_transaction::versioned::VersionedTransaction,
-    vol_oracle::{state::*, FeedValues},
+    vol_oracle::{state::*, FeedValues, ModelValues},
 };
 
 const PRICE: u64 = 10_000_000; // 0.01 SOL per day
@@ -354,4 +354,50 @@ fn vol_range_is_subscriber_only() {
     let ix = publish_ix(&env, &pk, pool, values(1, 2_000));
     send(&mut env.svm, ix, &[&env.publisher]).unwrap();
     assert!(send(&mut env.svm, vol_range_ix(&amm.pubkey(), pool, range_params(1, 200)), &[&amm]).is_err());
+}
+
+fn model_values(sigma_1h_bps: u32, fitted_at: i64) -> ModelValues {
+    ModelValues { sigma_1h_bps, sigma_24h_bps: 700, btc_sigma_1h_bps: 35, sol_sigma_1h_bps: 60, news_age_h: 3, lags: 24, fitted_at }
+}
+
+fn publish_model_ix(env: &Env, signer: &Pubkey, pool: Pubkey, v: ModelValues) -> Instruction {
+    Instruction::new_with_bytes(
+        vol_oracle::id(),
+        &vol_oracle::instruction::PublishModel { pool, values: v }.data(),
+        vol_oracle::accounts::PublishModel {
+            publisher: *signer,
+            config: env.config,
+            model: pda(&[b"model", pool.as_ref()]),
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+#[test]
+fn only_publisher_publishes_model_feed() {
+    let mut env = setup();
+    let pool = Pubkey::new_unique();
+    let pk = env.publisher.pubkey();
+    let now = env.svm.get_sysvar::<Clock>().unix_timestamp;
+
+    let stranger = Keypair::new();
+    env.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    let ix = publish_model_ix(&env, &stranger.pubkey(), pool, model_values(140, now));
+    assert!(send(&mut env.svm, ix, &[&stranger]).is_err(), "stranger refused");
+    let ix = publish_model_ix(&env, &pk, pool, model_values(0, now));
+    assert!(send(&mut env.svm, ix, &[&env.publisher]).is_err(), "zero sigma refused");
+    let ix = publish_model_ix(&env, &pk, pool, model_values(140, now + 3_600));
+    assert!(send(&mut env.svm, ix, &[&env.publisher]).is_err(), "fit time in the future refused");
+
+    let ix = publish_model_ix(&env, &pk, pool, model_values(140, now - 60));
+    send(&mut env.svm, ix, &[&env.publisher]).unwrap();
+    let m: ModelFeed = read(&env.svm, &pda(&[b"model", pool.as_ref()]));
+    assert_eq!((m.pool, m.sigma_1h_bps, m.sigma_24h_bps, m.news_age_h, m.lags, m.updates), (pool, 140, 700, 3, 24, 1));
+    let ix = publish_model_ix(&env, &pk, pool, model_values(150, now - 60));
+    send(&mut env.svm, ix, &[&env.publisher]).unwrap();
+    let m: ModelFeed = read(&env.svm, &pda(&[b"model", pool.as_ref()]));
+    assert_eq!((m.sigma_1h_bps, m.updates), (150, 2));
+    // the model feed is separate from the VolFeed: no VolFeed was created
+    assert!(env.svm.get_account(&pda(&[b"feed", pool.as_ref()])).is_none());
 }
