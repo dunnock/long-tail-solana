@@ -32,13 +32,13 @@ Track: **Trading & Financial Markets** ("are the numbers right, and is the risk 
 - **Tails are fat.** A Gaussian ±2.576σ band holds 97.4% of 24 h moves instead of 99%. The tail multiplier
   k99 = 3.30σ is set on the design period and holds 98.7% out of sample; it, not a normal quantile, sizes the haircut.
 
-### Calibration (hold-out, 85 pools, per-pool 60/40 time split)
+### Calibration (hold-out, 85 pools, per-pool 60/40 time split with an h-hour embargo)
 
 | Horizon | Model (picked on design) | ±1.96σ hit (95%) | ±k99σ hit (99%) | mean RV / mean F | pools where it beats naive | DM t vs naive (Holm p) |
 |---|---|---|---|---|---|---|
-| 1 h | EWMA λ=0.94 | 93.9% | 99.0% (k99=3.77) | 1.00 | 95% | −1.04 (0.99) |
-| 24 h | EWMA λ=0.99 | 95.0% | 98.7% (k99=3.30) | 1.01 | 88% | −2.10 (0.33) |
-| 7 d | EWMA λ=0.998 | 94.7% | 98.8% (k99=3.55) | 0.37 | 71% | −2.08 (0.33) |
+| 1 h | EWMA λ=0.94 | 93.9% | 99.0% (k99=3.77) | 1.00 | 95% | −1.04 (0.98) |
+| 24 h | EWMA λ=0.99 | 95.0% | 98.7% (k99=3.30) | 1.01 | 88% | −2.09 (0.33) |
+| 7 d | EWMA λ=0.998 | 94.7% | 98.9% (k99=3.62) | 0.36 | 71% | −2.08 (0.33) |
 
 Honest reading: band coverage is close to target at every horizon and the 1 h / 24 h forecasts are unbiased on
 average. EWMA beats the naive close-to-close baseline in most pools, but after Holm adjustment over the 9 tests the
@@ -70,7 +70,7 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
 
 | Instruction | What it does |
 |---|---|
-| `initialize(price_per_day, publisher)` | creates the `Config` PDA (`["config"]`), which also holds subscription income |
+| `initialize(price_per_day, publisher)` | creates the `Config` PDA (`["config"]`), which also holds subscription income; only the program's upgrade authority may call it (checked via the ProgramData account), so nobody can front-run it after deploy |
 | `subscribe(days)` | user pays `days × price` SOL into the Config PDA; `Subscription` PDA (`["sub", user]`) gets `expires_at` (extends an active one) |
 | `publish(pool, values)` | publisher writes a `VolFeed` PDA (`["feed", pool]`): σ 1h/24h/7d (bps), haircut, k99, tier, model, risk-flag bits, reserve, timestamp |
 | `quote(pool, collateral_value)` | reference consumer: refuses stale (> 3 h) or tier-D feeds, returns `value × (1 − haircut)` as return data |
@@ -80,7 +80,8 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
   to subscribe and to sign API requests.
 - **Payments**: the subscription is a program instruction; anyone can verify it onchain.
 - **API auth**: the client signs `Long Tail API\npool:<pool>\nts:<unix>`; the server verifies the ed25519 signature
-  and reads the wallet's `Subscription` PDA. 401 bad signature, 402 no active subscription.
+  (valid 5 min, each signature accepted once, 20 requests/min per wallet) and reads the wallet's `Subscription`
+  PDA. 401 bad signature, 402 no active subscription, 429 replay or rate limit.
 - **Composability**: any program can take a `VolFeed` account as input (seeds `["feed", pool]`); see `/onchain`.
 
 Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the

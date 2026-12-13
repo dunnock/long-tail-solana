@@ -10,7 +10,9 @@ Protocol (fixed before running):
 - Losses: QLIKE  L = ln F + RV/F  (robust to the noisy RV proxy, Patton 2011) and MSE on
   variance. Model comparisons are Diebold-Mariano tests on the cross-pool average loss
   differential with Newey-West (lag = h) standard errors; p-values Holm-adjusted over all
-  comparisons made.
+  comparisons made. (The DM series averages the pools present at each hour, so pools with
+  longer hold-outs weigh more than in the equal-weight QLIKE table.)
+- Design rows whose realised window reaches into the hold-out are dropped (an h-hour embargo).
 """
 from __future__ import annotations
 
@@ -36,6 +38,8 @@ def panel(frames: dict[str, pd.DataFrame], horizon: str) -> pd.DataFrame:
             continue
         cut = x.index[int(len(x) * DESIGN_FRACTION)]
         x["period"] = np.where(x.index < cut, "design", "holdout")
+        # embargo: a design row's realised window (t, t+h] must end before the hold-out starts
+        x = x[~((x["period"] == "design") & (x.index + pd.Timedelta(hours=HORIZONS[horizon]) >= cut))]
         x["pool"] = pool
         parts.append(x)
     if not parts:

@@ -1,13 +1,18 @@
-use anchor_lang::prelude::*;
+use anchor_lang::{prelude::*, solana_program::bpf_loader_upgradeable};
 
 use crate::{constants::*, error::OracleError, state::Config};
 
+/// Only the program's upgrade authority can create the Config: otherwise anyone could
+/// front-run `initialize` after deploy and take the treasury and the publisher role.
 #[derive(Accounts)]
 pub struct Initialize<'info> {
     #[account(mut)]
     pub authority: Signer<'info>,
     #[account(init, payer = authority, space = 8 + Config::INIT_SPACE, seeds = [CONFIG_SEED], bump)]
     pub config: Account<'info, Config>,
+    #[account(seeds = [crate::ID.as_ref()], bump, seeds::program = bpf_loader_upgradeable::ID,
+              constraint = program_data.upgrade_authority_address == Some(authority.key()) @ OracleError::Unauthorized)]
+    pub program_data: Account<'info, ProgramData>,
     pub system_program: Program<'info, System>,
 }
 

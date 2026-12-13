@@ -82,3 +82,18 @@ def test_flags_and_haircut():
     hc = risk.haircut(0.05, 3.3, 3_000_000, 10_000)
     assert math.isclose(hc, 1 - math.exp(-0.165) + 10_000 / 1_510_000, rel_tol=1e-9)
     assert risk.haircut(0.05, 3.3, 0, 10_000) == 1.0
+
+
+def test_dead_pool_does_not_crash():
+    for rows in ([], [[0, 0, 0, 0, 0, 1.0]]):
+        df = to_frame(rows)
+        assert df.empty and isinstance(df.index, pd.DatetimeIndex)
+        assert df[df.index < pd.Timestamp("2030-01-01", tz="UTC")].empty
+
+
+def test_design_rows_do_not_see_holdout():
+    frames = {"p": to_frame(gbm_rows(n_hours=1500))}
+    for hz, h in (("24h", 24), ("7d", 168)):
+        p = calibrate.panel(frames, hz)
+        cut = p.loc[p["period"] == "holdout", "t"].min()
+        assert (p.loc[p["period"] == "design", "t"] + pd.Timedelta(hours=h) < cut).all()

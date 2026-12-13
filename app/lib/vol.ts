@@ -14,8 +14,10 @@ export type Bar = { t: number; o: number; h: number; l: number; c: number; v: nu
 
 /** CoinGecko ohlcv_list rows (newest first) -> complete hourly grid, empty hours flat at the previous close. */
 export function toBars(rows: number[][], untilHour?: number): Bar[] {
-  const seen = new Map<number, Bar>();
+  const seen = new Map<number, Bar>(), visited = new Set<number>();
   for (const [t, o, h, l, c, v] of rows) {
+    if (visited.has(t)) continue; // keep the first row per hour, like pandas drop_duplicates
+    visited.add(t);
     if (o > 0 && h > 0 && l > 0 && c > 0) seen.set(t, { t, o, h, l, c, v });
   }
   const ts = [...seen.keys()].sort((a, b) => a - b);

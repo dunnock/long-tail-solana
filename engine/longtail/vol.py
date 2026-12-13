@@ -34,12 +34,16 @@ def to_frame(rows: list[list[float]]) -> pd.DataFrame:
     Hours without trades are not returned by the API; they are filled with a flat
     bar at the previous close and zero volume (a zero return, which is what a
     holder of the token experienced)."""
+    empty = pd.DataFrame(columns=["o", "h", "l", "c", "v"], dtype=float,
+                         index=pd.DatetimeIndex([], tz="UTC", name="ts"))
     if not rows:
-        return pd.DataFrame(columns=["o", "h", "l", "c", "v"])
+        return empty
     df = pd.DataFrame(rows, columns=["ts", "o", "h", "l", "c", "v"]).drop_duplicates("ts")
     df["ts"] = pd.to_datetime(df["ts"].astype("int64"), unit="s", utc=True)
     df = df.set_index("ts").sort_index().astype(float)
     df = df[(df[["o", "h", "l", "c"]] > 0).all(axis=1)]
+    if df.empty:
+        return empty
     grid = pd.date_range(df.index[0], df.index[-1], freq="h")
     df = df.reindex(grid)
     df["c"] = df["c"].ffill()

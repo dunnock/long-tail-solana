@@ -13,7 +13,7 @@ export const CRITICAL = new Set(["mint_authority", "freeze_authority", "honeypot
 const TURNOVER_MAX = 20, THIN_USD = 50_000, CONCENTRATED_TOP10_PCT = 80;
 
 const num = (x: unknown): number | null => {
-  const v = typeof x === "string" ? parseFloat(x) : typeof x === "number" ? x : NaN;
+  const v = typeof x === "string" && x.trim() !== "" ? Number(x) : typeof x === "number" ? x : NaN;
   return Number.isFinite(v) ? v : null;
 };
 

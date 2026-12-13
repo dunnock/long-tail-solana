@@ -32,6 +32,8 @@ def load(cg: CoinGecko, pool: str, max_pages: int = 8, refresh: bool = True) -> 
     path = BARS_DIR / f"{pool}.csv"
     if path.exists() and not refresh:
         df = pd.read_csv(path, index_col="ts", parse_dates=["ts"])
+        if df.empty:
+            df.index = pd.DatetimeIndex([], tz="UTC", name="ts")
     else:
         df = to_frame(fetch_rows(cg, pool, max_pages))
         BARS_DIR.mkdir(parents=True, exist_ok=True)

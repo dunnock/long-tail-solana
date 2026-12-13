@@ -1,7 +1,7 @@
 use {
     anchor_lang::{
         prelude::{Clock, Pubkey},
-        solana_program::{instruction::Instruction, system_program},
+        solana_program::{bpf_loader_upgradeable, instruction::Instruction, system_program},
         AccountDeserialize, InstructionData, ToAccountMetas,
     },
     litesvm::LiteSVM,
@@ -37,6 +37,33 @@ fn read<T: AccountDeserialize>(svm: &LiteSVM, key: &Pubkey) -> T {
     T::try_deserialize(&mut acc.data.as_slice()).unwrap()
 }
 
+fn program_data() -> Pubkey {
+    Pubkey::find_program_address(&[vol_oracle::id().as_ref()], &bpf_loader_upgradeable::ID).0
+}
+
+/// LiteSVM deploys with no upgrade authority; set it as `solana program deploy` would.
+fn set_upgrade_authority(svm: &mut LiteSVM, authority: &Pubkey) {
+    let key = program_data();
+    let mut acc = svm.get_account(&key).unwrap();
+    acc.data[12] = 1; // Option::Some
+    acc.data[13..45].copy_from_slice(authority.as_ref());
+    svm.set_account(key, acc).unwrap();
+}
+
+fn init_ix(signer: &Pubkey, publisher: &Pubkey) -> Instruction {
+    Instruction::new_with_bytes(
+        vol_oracle::id(),
+        &vol_oracle::instruction::Initialize { price_per_day: PRICE, publisher: *publisher }.data(),
+        vol_oracle::accounts::Initialize {
+            authority: *signer,
+            config: pda(&[b"config"]),
+            program_data: program_data(),
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
 fn setup() -> Env {
     let mut svm = LiteSVM::new();
     let bytes = include_bytes!(concat!(env!("CARGO_TARGET_TMPDIR"), "/../deploy/vol_oracle.so"));
@@ -45,14 +72,17 @@ fn setup() -> Env {
     let publisher = Keypair::new();
     svm.airdrop(&authority.pubkey(), 10_000_000_000).unwrap();
     svm.airdrop(&publisher.pubkey(), 10_000_000_000).unwrap();
+    set_upgrade_authority(&mut svm, &authority.pubkey());
     let config = pda(&[b"config"]);
-    let ix = Instruction::new_with_bytes(
-        vol_oracle::id(),
-        &vol_oracle::instruction::Initialize { price_per_day: PRICE, publisher: publisher.pubkey() }.data(),
-        vol_oracle::accounts::Initialize { authority: authority.pubkey(), config, system_program: system_program::ID }
-            .to_account_metas(None),
-    );
-    send(&mut svm, ix, &[&authority]).unwrap();
+
+    // a stranger cannot front-run initialize
+    let stranger = Keypair::new();
+    svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    assert!(send(&mut svm, init_ix(&stranger.pubkey(), &stranger.pubkey()), &[&stranger]).is_err());
+
+    send(&mut svm, init_ix(&authority.pubkey(), &publisher.pubkey()), &[&authority]).unwrap();
+    // and nobody can initialize twice
+    assert!(send(&mut svm, init_ix(&authority.pubkey(), &authority.pubkey()), &[&authority]).is_err());
     Env { svm, authority, publisher, config }
 }
 

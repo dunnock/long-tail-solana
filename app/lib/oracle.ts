@@ -139,9 +139,17 @@ export const publishIx = (publisher: PublicKey, pool: PublicKey, v: FeedValues) 
   ],
 });
 
+const BPF_UPGRADEABLE = new PublicKey("BPFLoaderUpgradeab1e11111111111111111111111");
+export const programDataPda = () => PublicKey.findProgramAddressSync([programId.toBuffer()], BPF_UPGRADEABLE)[0];
+
+/** Only the program's upgrade authority may initialise (checked onchain via the ProgramData account). */
 export const initializeIx = (authority: PublicKey, pricePerDay: bigint, publisher: PublicKey) => new TransactionInstruction({
   programId, data: encodeInitialize(pricePerDay, publisher),
-  keys: [{ pubkey: authority, isSigner: true, isWritable: true }, { pubkey: configPda(), isSigner: false, isWritable: true }, sys],
+  keys: [
+    { pubkey: authority, isSigner: true, isWritable: true },
+    { pubkey: configPda(), isSigner: false, isWritable: true },
+    { pubkey: programDataPda(), isSigner: false, isWritable: false }, sys,
+  ],
 });
 
 export const quoteIx = (pool: PublicKey, value: bigint) => new TransactionInstruction({
