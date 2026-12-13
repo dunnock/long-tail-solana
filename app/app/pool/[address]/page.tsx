@@ -6,12 +6,13 @@ import bs58 from "bs58";
 import { PublicKey } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import type { PoolDetail, PoolRec } from "@/lib/types";
+import type { PoolDetail, PoolRec, Quotes } from "@/lib/types";
 import { pct, usd, price, ago, short, fixed } from "@/lib/format";
 import { fetchFeed, type FeedAcc, TIERS } from "@/lib/oracle";
 import { authMessage } from "@/lib/auth";
 import { Flags, Tier, TIER_TEXT } from "@/components/Flags";
 import { useSubscription } from "@/components/useSubscription";
+import { QuoteBands } from "@/components/QuoteBands";
 
 const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 
@@ -26,7 +27,11 @@ export default function PoolPage() {
   const { connection } = useConnection();
   const { publicKey, signMessage } = useWallet();
   const { active } = useSubscription();
+  const [quotes, setQuotes] = useState<Quotes | null>(null);
 
+  useEffect(() => {
+    fetch("/data/quotes.json").then((r) => (r.ok ? r.json() : null)).then(setQuotes).catch(() => setQuotes(null));
+  }, []);
   useEffect(() => {
     fetch(`/data/pools/${address}.json`).then((r) => (r.ok ? r.json() : Promise.reject())).then(setD).catch(() => setMissing(true));
     Promise.resolve().then(() => fetchFeed(new PublicKey(address), connection)).then(setFeed).catch(() => setFeed(null));
@@ -123,6 +128,10 @@ export default function PoolPage() {
                 <div className="legend"><span><i style={{ background: "#5ec8a0" }} />forecast (known at t)</span><span><i style={{ background: "#f2b84b" }} />realised over (t, t+24h]</span></div>
               </div>
             </div>
+          )}
+
+          {quotes?.pools[address] && (
+            <div className="mt"><QuoteBands q={quotes.pools[address]} generatedAt={quotes.generated_at} /></div>
           )}
 
           <div className="grid g3 mt">

@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amm, calibrate, history, risk, universe
+from . import amm, calibrate, history, latency, quotes, risk, universe
 from .cg import CoinGecko
 from .vol import HORIZONS, MODELS, annualise, bar_variances, forecasts, latest, realised
 
@@ -30,9 +30,15 @@ def _num(x):
     return x
 
 
+def _is_time_key(k) -> bool:
+    return isinstance(k, str) and (k in ("t", "start", "end", "generated_at", "last_updated") or k.endswith("_t"))
+
+
 def _clean(o):
     if isinstance(o, dict):
-        return {k: _clean(v) for k, v in o.items()}
+        # unix timestamps: whole seconds, never the 6-significant-digit rounding (it would move them by hours)
+        return {k: (int(round(float(v))) if _is_time_key(k) and isinstance(v, (float, np.floating)) and math.isfinite(v)
+                    else _clean(v)) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
         return [_clean(v) for v in o]
     if isinstance(o, (np.integer,)):
@@ -88,14 +94,21 @@ def pool_record(p: dict, df: pd.DataFrame, info: dict | None, calib: dict, size_
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="longtail")
-    ap.add_argument("cmd", choices=["run", "calibrate"])
+    ap.add_argument("cmd", choices=["run", "calibrate", "quotes", "latency"])
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--pages", type=int, default=15, help="megafilter pages (20 pools each)")
     ap.add_argument("--max-pools", type=int, default=150)
     ap.add_argument("--history-pages", type=int, default=8, help="1000-hour OHLCV pages per pool")
     ap.add_argument("--size-usd", type=float, default=10_000)
+    ap.add_argument("--minutes", type=float, default=0, help="latency: sample this long first (0 = analyse the log only)")
+    ap.add_argument("--log", type=Path, default=history.BARS_DIR.parent / "latency" / "latency.jsonl")
+    ap.add_argument("--quote-pools", type=int, default=25, help="quotes: real pools (tiers A-C) by reserve")
     a = ap.parse_args(argv)
     cg = CoinGecko()
+    if a.cmd == "quotes":
+        return quotes_cmd(cg, a)
+    if a.cmd == "latency":
+        return latency_cmd(a)
     t0 = time.time()
 
     upath = history.BARS_DIR.parent / "universe.json"
@@ -156,6 +169,41 @@ def main(argv=None):
                                     "flag_bits": risk.FLAG_BITS,
                                     "attribution": "Data: CoinGecko API (GeckoTerminal onchain data)"})
     print(f"snapshot: {len(recs)} pools, {cg.calls} API calls, {time.time() - t0:.0f}s -> {a.out}")
+
+
+def latency_cmd(a) -> None:
+    """How far CoinGecko lags Binance (CEX) and the Solana chain (DEX) -> latency.json."""
+    if a.minutes:
+        latency.sample(a.log, a.minutes)
+    res = latency.analyse(a.log)
+    res["summary"] = latency.summarise(res)
+    write(a.log.with_name(a.log.stem + "-analysis.json"), res)  # full version, with the lag-error curves
+    for c in res["cex"].values():
+        for k in ("ticker_price_lag", "simple_price_lag"):
+            c.get(k, {}).pop("curve", None)
+    write(a.out / "latency.json", res)
+    print("\n".join(res["summary"]))
+
+
+def quotes_cmd(cg: CoinGecko, a) -> None:
+    """24h bid/ask bands (DEX trades + sampled CEX tickers) for the snapshot's real pools -> quotes.json."""
+    snap = json.loads((a.out / "snapshot.json").read_text())
+    real = [p for p in snap["pools"] if p["tier"] != "D"
+            and not p["flags"].get("phantom_reserve") and not p["flags"].get("wash_volume")]
+    real = sorted(real, key=lambda p: -(p["risk"].get("reserve_usd") or 0))[: a.quote_pools]
+    coin_ids = {}
+    for p in real:
+        try:
+            cid = cg.token_info(p["base_mint"]).get("coingecko_coin_id")
+        except Exception:
+            cid = None
+        if cid:
+            coin_ids[p["base_mint"]] = quotes.CEX_COIN_ALIASES.get(cid, cid)
+    out = quotes.run_round(cg, real, coin_ids)
+    write(a.out / "quotes.json", out)
+    full = sum(1 for r in out["pools"].values() if r["dex"].get("complete_24h"))
+    print(f"quotes: {len(real)} pools ({full} with a full 24h tape), {len(set(coin_ids.values()))} CEX-listed coins, "
+          f"{cg.calls} calls")
 
 
 if __name__ == "__main__":

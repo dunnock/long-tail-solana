@@ -115,3 +115,90 @@ def test_vol_scaled_range_beats_static_when_vol_switches():
     assert res["dynamic"]["in_range"] > res["static_eq"]["in_range"] + 0.02
     assert res["dynamic"]["efficiency"] > res["shuffled"]["efficiency"]
     assert abs(res["static_mean"]["mean_width"] - res["dynamic"]["mean_width"]) < 1e-12
+
+
+def _cg_trade(tx, t, kind, px, base="BASE", quote="USDC", anomalous=False):
+    frm, to = (quote, base) if kind == "buy" else (base, quote)
+    return {"attributes": {"tx_hash": tx, "block_timestamp": pd.Timestamp(t, unit="s", tz="UTC").isoformat(), "kind": kind,
+                           "from_token_address": frm, "to_token_address": to, "volume_in_usd": "10",
+                           "price_from_in_usd": str(1.0 if kind == "buy" else px), "price_to_in_usd": str(px if kind == "buy" else 1.0),
+                           "is_anomalous": anomalous}}
+
+
+class FakeCG:
+    """Serves pages of trades newest first, 2 per page, like the cursor-paged CoinGecko endpoint."""
+    def __init__(self, trades):
+        self.trades = sorted(trades, key=lambda r: r["attributes"]["block_timestamp"], reverse=True)
+
+    def get(self, path, ttl=None, **params):
+        i = int(params.get("cursor") or 0)
+        page = self.trades[i:i + 2]
+        return {"data": page, "meta": {"next_cursor": str(i + 2)} if i + 2 < len(self.trades) else {}}
+
+
+def test_dex_bands_sides_window_and_incremental_tape(tmp_path):
+    from longtail import quotes
+    now = 1_800_000_000
+    rows = [_cg_trade("old", now - 90_000, "buy", 9.0),           # outside 24h
+            _cg_trade("a", now - 80_000, "buy", 1.10), _cg_trade("b", now - 50_000, "sell", 0.95),
+            _cg_trade("c", now - 20_000, "buy", 1.30), _cg_trade("d", now - 10_000, "sell", 1.05),
+            _cg_trade("x", now - 5_000, "buy", 50.0, anomalous=True)]
+    trades, complete = quotes.update_tape(FakeCG(rows), "P", "BASE", now=now, store=tmp_path)
+    assert complete and [t["tx"] for t in trades] == ["a", "b", "c", "d"]
+    b = quotes.dex_bands(trades, complete, now)
+    assert (b["ask"]["max"], b["ask"]["min"], b["ask"]["last"]) == (1.30, 1.10, 1.30)
+    assert (b["bid"]["max"], b["bid"]["min"], b["bid"]["last"]) == (1.05, 0.95, 1.05)
+    # next round: one new trade; fetching stops at the first known tx and keeps coverage
+    rows.append(_cg_trade("e", now + 100, "sell", 0.90))
+    trades2, complete2 = quotes.update_tape(FakeCG(rows), "P", "BASE", now=now + 200, store=tmp_path)
+    assert complete2 and [t["tx"] for t in trades2][-1] == "e" and quotes.dex_bands(trades2, True, now + 200)["bid"]["min"] == 0.90
+
+
+def test_cex_bands_from_samples():
+    from longtail import quotes
+    def s(t, a_last, b_last):
+        return {"t": t, "exchanges": {
+            "A": {"bid": a_last * 0.999, "ask": a_last * 1.001, "last": a_last, "spread_pct": 0.2, "vol_usd": 9e6},
+            "B": {"bid": b_last * 0.998, "ask": b_last * 1.002, "last": b_last, "spread_pct": 0.4, "vol_usd": 1e6}}}
+    b = quotes.cex_bands([s(0, 10.0, 10.1), s(300, 11.0, 10.9), s(600, 9.0, 9.2)])
+    assert b["samples"] == 3 and b["best_bid"]["max"] == 11.0 * 0.999 and b["best_bid"]["max_venue"] == "A"
+    assert b["best_ask"]["min"] == 9.0 * 1.001 and b["exchanges"][0]["name"] == "A"
+    assert b["exchanges"][1]["bid_min"] == 9.2 * 0.998
+
+
+def test_dex_lag_bounds_are_interval_censored():
+    from longtail.latency import dex_lags
+    # polls at 100, 110, 120; tx "a" mined at 103 first listed at 120 -> lag in [110-103, 120-103]
+    polls = [(100.0, set()), (110.0, set()), (120.0, {"a", "b"})]
+    chain = {"a": 103.0, "b": 115.0, "old": 90.0, "never": 101.0}
+    r = dex_lags(polls, chain, start=100.0, end=500.0)
+    assert r["lag_s"]["n"] == 2 and r["lag_lower_s"]["n"] == 2
+    assert sorted([r["lag_s"]["max"], r["lag_s"]["median"] * 2 - r["lag_s"]["max"]]) == [5.0, 17.0]
+    assert r["lag_lower_s"]["max"] == 7.0  # b had no empty poll after its block, so its lower bound is 0
+    assert r["never_in_cg_within_5min"] == 1 and r["onchain_txs"] == 3
+
+
+def test_tape_picks_up_late_listed_trades_and_survives_empty_page(tmp_path):
+    from longtail import quotes
+    now = 1_800_000_000
+    rows = [_cg_trade(f"t{i}", now - 3_000 + 100 * i, "buy", 1.0 + i / 100) for i in range(10)]
+    quotes.update_tape(FakeCG(rows), "P", "BASE", now=now, store=tmp_path)
+    # a swap mined 30 s before the newest known trade is listed only now: it sorts below known trades
+    rows += [_cg_trade("late", now - 2_100 - 30, "sell", 0.5), _cg_trade("new", now + 50, "buy", 2.0)]
+    trades, _ = quotes.update_tape(FakeCG(rows), "P", "BASE", now=now + 60, store=tmp_path)
+    txs = [t["tx"] for t in trades]
+    assert "late" in txs and "new" in txs and len(txs) == len(set(txs)) == 12
+
+    class Empty:
+        def get(self, *a, **k):
+            return {"data": [], "meta": {}}
+    kept, _ = quotes.update_tape(Empty(), "P", "BASE", now=now + 70, store=tmp_path)
+    assert len(kept) == 12  # a transient empty answer must not wipe the tape
+
+
+def test_written_timestamps_keep_their_seconds(tmp_path):
+    import json
+    from longtail.cli import write
+    write(tmp_path / "x.json", {"t": 1797181234.56, "max_t": 1797181999.4, "price": 0.0023964238224})
+    d = json.loads((tmp_path / "x.json").read_text())
+    assert d == {"t": 1797181235, "max_t": 1797181999, "price": 0.00239642}

@@ -67,8 +67,9 @@ class CoinGecko:
         if r.status_code != 200:
             raise requests.HTTPError(f"{r.status_code} {path}: {r.text[:200]}")
         data = r.json()
-        self.cache_dir.mkdir(parents=True, exist_ok=True)
-        cpath.write_text(json.dumps(data))
+        if ttl != 0:  # ttl=0: always live, never cached
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+            cpath.write_text(json.dumps(data))
         return data
 
     # --- onchain endpoints -------------------------------------------------

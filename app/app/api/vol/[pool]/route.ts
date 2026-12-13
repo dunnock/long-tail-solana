@@ -1,5 +1,6 @@
 // GET  /api/vol/<pool>            -> public: the published snapshot record (if tracked)
-// POST /api/vol/<pool>            -> subscribers: live recompute for ANY Solana pool
+// POST /api/vol/<pool>            -> subscribers: live recompute for ANY Solana pool, plus the 24h DEX/CEX
+//                                     bid/ask bands (quotes_24h) when the quotes collector tracks the pool
 //      body {wallet, ts, signature} where signature = wallet.signMessage(authMessage(pool, ts)), base58
 import { PublicKey } from "@solana/web3.js";
 import { readFile } from "node:fs/promises";
@@ -13,6 +14,17 @@ import { poolFlags, haircut, tier, slippage, flagsMask } from "@/lib/risk";
 type Ctx = { params: Promise<{ pool: string }> };
 const DATA = path.join(process.cwd(), "public", "data");
 const ATTRIBUTION = "Data: CoinGecko API (GeckoTerminal onchain data)";
+
+/** 24h bid/ask bands from the quotes collector (engine `longtail quotes`), if it tracks this pool. */
+async function quoteBands(pool: string) {
+  try {
+    const q = JSON.parse(await readFile(path.join(DATA, "quotes.json"), "utf8"));
+    const rec = q.pools?.[pool];
+    return rec ? { ...rec, generated_at: q.generated_at, age_s: Math.round(Date.now() / 1000 - q.generated_at) } : null;
+  } catch {
+    return null;
+  }
+}
 
 async function calibration() {
   try {
@@ -102,6 +114,7 @@ async function live(req: Request, { params }: Ctx) {
     k99, haircut: haircut(sigma["24h"], k99, reserve), haircut_size_usd: 10_000,
     slippage: Object.fromEntries([1_000, 10_000, 100_000].map((s) => [s, slippage(s, reserve)])),
     tier: tier(sigma["24h"], reserve, rf.flags), flags: rf.flags, flags_mask: flagsMask(rf.flags), risk: rf.details,
+    quotes_24h: await quoteBands(pool),
     subscription_expires_at: sub.expiresAt, live: true, attribution: ATTRIBUTION,
   });
 }

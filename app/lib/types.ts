@@ -16,3 +16,16 @@ export type PoolRec = {
 export type Snapshot = { generated_at: number; pools: PoolRec[]; flag_bits: Record<string, number>; attribution: string };
 export type SeriesRow = { t: number; price: number | null; sigma24_forecast: number | null; sigma24_realised: number | null; volume: number | null };
 export type PoolDetail = PoolRec & { series: SeriesRow[] };
+
+// quotes.json (engine/longtail/quotes.py): 24h bid/ask bands per pool
+export type Side = { max: number; max_t: number; min: number; min_t: number; last: number; last_t: number; n: number; usd: number };
+export type Best = { max: number; max_t: number; max_venue: string; min: number; min_t: number; min_venue: string; last: number; last_venue: string };
+export type QuoteRec = {
+  symbol: string; coin_id?: string;
+  dex: { ask: Side | null; bid: Side | null; trades: number; covers_hours: number; complete_24h: boolean; source: string; error?: string };
+  cex?: {
+    best_bid?: Best | null; best_ask?: Best | null; consolidated_spread_bps?: number | null; samples?: number; covers_hours?: number; source?: string; error?: string;
+    exchanges?: { name: string; bid_max: number; bid_min: number; ask_max: number; ask_min: number; bid: number | null; ask: number | null; spread_pct: number | null; vol_usd: number; n: number }[];
+  };
+};
+export type Quotes = { generated_at: number; window_hours: number; pools: Record<string, QuoteRec> };

@@ -58,6 +58,9 @@ All market data comes from the CoinGecko API (GeckoTerminal onchain endpoints), 
 | `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` (paged with `before_timestamp`) | up to 8,000 hourly bars per pool: the vol models and the calibration |
 | `GET /onchain/networks/solana/pools/{pool}` | reserve, 24 h volume, trades, FDV: slippage, wash and phantom checks |
 | `GET /onchain/networks/solana/tokens/{mint}/info` | `gt_score`, mint/freeze authority, honeypot, holder distribution, dev holding, CoinGecko listing |
+| `GET /onchain/networks/solana/pools/{pool}/trades?trading_period=1d` (paged with `cursor`) | rolling 24h trade tape per pool: DEX ask (taker buys) and bid (taker sells) max/min/last |
+| `GET /coins/{id}/tickers?depth=true` | per-exchange last price, bid-ask spread and ±2% depth, sampled every 5 min: CEX bid/ask bands |
+| `GET /simple/price`, `/coins/{id}/tickers?exchange_ids=binance` | the latency study only (how far CoinGecko lags Binance) |
 
 A full engine run uses ~700 calls (cached on disk; closed history pages are cached forever). The live API
 (`POST /api/vol/<pool>`) calls OHLCV + pool + token info for one pool. The key stays on the server.
@@ -117,6 +120,35 @@ raw hourly `VolFeed` values are readable by anyone, and a simulation without sig
 Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the
 consumer rejects stale data, and every number can be recomputed from CoinGecko data with this repo.
 
+### For market makers: 24h bid/ask bands and data latency
+
+Next to σ, quotes can be bounded by where the market actually traded today (`/amm`, each pool page, and
+`quotes_24h` in the subscriber API):
+
+- **DEX, per pool**: max / min / last **ask** (what takers paid buying the token) and **bid** (what they got selling),
+  over a rolling 24h tape of CoinGecko pool trades (`trading_period=1d`, cursor-paged, updated incrementally with a
+  2-minute overlap for late listings; CoinGecko's anomalous trades dropped). 24 of the top 25 pools have a full
+  24h tape; the busiest (SOL/USDC, ~50k trades/day) is capped at 40 pages (~6 h).
+- **CEX, per coin**: CoinGecko's `/coins/{id}/tickers` gives each exchange's last price and spread, not the book, so
+  bid/ask = last ∓ half the spread (accurate to about half a spread), filtered to USD-quoted, live tickers with
+  ≥ $50k volume within 2% of the cross-venue median. The 24h max/min of each exchange's bid and ask, and of the best
+  bid / best ask across the 5 most liquid venues, come from our own samples every 5 min
+  (`app/scripts/quotes-loop.sh`), so they only cover the hours the collector has run.
+
+**How far behind real time is CoinGecko?** (`engine/longtail/latency.py`, 15 minutes on 13 Dec 2026, 90 rounds
+every 10 s, SOL, PUMP, BOME, RAY, WIF; Binance's own API and a Solana mainnet RPC as the truth):
+
+| Data | Lag (median) |
+|---|---|
+| CEX tickers (`/coins/{id}/tickers`, Binance market) | last fetched 127–138 s before the request; the price matches Binance's 1-second price 110–191 s earlier (1–2 bp error there vs 8–10 bp against the live price) |
+| `/simple/price` | `last_updated_at` says 22–28 s, but the aggregated price matches Binance 114–316 s earlier |
+| DEX trades (`/onchain/.../trades`) | a swap is listed 1–13 s after its block (median lower–upper bounds, 186 swaps); p90 upper bound 13–21 s |
+
+So CoinGecko's CEX prices are ~2–2.5 minutes old: fine for daily bands and sanity checks, too slow to quote
+against a live order book. Its DEX trades are seconds behind the chain. Most ticker responses were CDN cache hits
+(`s-maxage=60`), part of the CEX staleness. Onchain transactions on a pool that never appear as trades were all
+non-swaps (oracle reads, liquidity changes) in a spot check of 12.
+
 ## Run it end to end
 
 Prerequisites: Python ≥ 3.12 with [uv](https://docs.astral.sh/uv/), Node ≥ 20, and for the program the
@@ -130,7 +162,9 @@ cp app/.env.example app/.env.local          # put your CoinGecko key in COINGECK
 cd engine && uv sync
 export COINGECKO_API_KEY=...                  # or ~/.config/coingecko/key.env
 uv run longtail run                           # ~700 API calls, ~5 min; `uv run longtail calibrate` reuses the cache
-uv run python -m pytest -q                    # 9 tests (estimators on simulated paths, no look-ahead, rules, AMM ranges)
+uv run longtail quotes                        # 24h DEX/CEX bid/ask bands -> quotes.json (loop: app/scripts/quotes-loop.sh)
+uv run longtail latency --minutes 15          # CoinGecko vs Binance / Solana RPC lag -> latency.json
+uv run python -m pytest -q                    # 14 tests (estimators, no look-ahead, rules, AMM ranges, quote tapes, latency bounds)
 
 # 2) app: UI + API (uses the devnet program by default)
 cd ../app && npm ci

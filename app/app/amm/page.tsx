@@ -9,7 +9,8 @@ import { computeRange, rangeBounds } from "@/lib/range";
 import { RUST_CPI, TS_API, TS_KEEPER, TS_SUBSCRIBE } from "@/lib/amm-samples";
 import { useSubscription } from "@/components/useSubscription";
 import { fixed, pct } from "@/lib/format";
-import type { Snapshot } from "@/lib/types";
+import type { Quotes, Snapshot } from "@/lib/types";
+import { px } from "@/components/QuoteBands";
 
 type Pt = { t: number; price: number; sigma24_forecast: number | null };
 type Detail = { pool: string; symbol: string; series: Pt[] };
@@ -49,6 +50,8 @@ export default function AmmPage() {
   const [detail, setDetail] = useState<Detail | null>(null);
   const [k, setK] = useState(2);
   const [tab, setTab] = useState<keyof typeof SAMPLES>("rust");
+  const [quotes, setQuotes] = useState<Quotes | null>(null);
+  const [lat, setLat] = useState<Latency | null>(null);
 
   useEffect(() => {
     fetch("/data/snapshot.json").then((r) => r.json()).then((s: Snapshot) => {
@@ -57,6 +60,8 @@ export default function AmmPage() {
       if (first) setPool(first.pool);
     });
     fetch("/data/amm.json").then((r) => r.json()).then(setAmm).catch(() => setAmm(null));
+    fetch("/data/quotes.json").then((r) => (r.ok ? r.json() : null)).then(setQuotes).catch(() => setQuotes(null));
+    fetch("/data/latency.json").then((r) => (r.ok ? r.json() : null)).then(setLat).catch(() => setLat(null));
   }, []);
   useEffect(() => {
     if (!pool) return;
@@ -209,6 +214,9 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
         {" "}<code>npm run amm-range</code>.
       </p>
 
+      {quotes && snap && <QuoteTable quotes={quotes} pools={candidates(snap, 12).map((p) => p.pool)} />}
+      {lat && <LatencyPanel lat={lat} />}
+
       <LiveCheck pool={pool} k={k} />
 
       <div className="note warn mt">
@@ -223,11 +231,11 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
   );
 }
 
-function candidates(s: Snapshot) {
+function candidates(s: Snapshot, n = 8) {
   return s.pools
     .filter((p) => p.tier !== "D" && !p.flags.phantom_reserve && !p.flags.wash_volume)
     .sort((a, b) => (b.risk?.reserve_usd ?? 0) - (a.risk?.reserve_usd ?? 0))
-    .slice(0, 8);
+    .slice(0, n);
 }
 
 /** Ask the devnet program for a range as the connected wallet: signed, so only subscribers get an answer. */
@@ -276,5 +284,99 @@ function LiveCheck({ pool, k }: { pool: string; k: number }) {
       </div>
       {out && <p className={`mono small mt ${out.ok ? "good" : "bad"}`} style={{ overflowWrap: "anywhere" }}>{out.text}</p>}
     </div>
+  );
+}
+
+const rng = (lo?: number, hi?: number) => (lo === undefined || hi === undefined ? "–" : `${px(lo)}–${px(hi)}`);
+
+/** 24h bid/ask bands across the top pools: where takers actually traded on the DEX and where CEX books sat. */
+function QuoteTable({ quotes, pools }: { quotes: Quotes; pools: string[] }) {
+  const rows = pools.map((p) => [p, quotes.pools[p]] as const).filter(([, q]) => q);
+  return (
+    <>
+      <h2 className="mt">24h bid / ask bands: DEX and CEX</h2>
+      <p className="muted small" style={{ lineHeight: 1.55 }}>
+        Besides σ, a market maker can bound its quotes by where the market actually traded today. DEX: the highest and
+        lowest price takers paid (ask) and received (bid) in this pool over 24h, from CoinGecko trades. CEX: the best bid
+        and best ask across the most liquid exchanges, sampled from CoinGecko tickers every 5 min. Uses: keep the range
+        covering the day&apos;s bid–ask envelope, widen when the DEX ask runs above the CEX best ask (arbitrage flow
+        is coming), and treat a quote outside both envelopes as stale. Subscribers get these as <code>quotes_24h</code> in
+        the API response.
+      </p>
+      <div className="panel">
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Pool</th><th className="num">DEX bid min–max</th><th className="num">DEX ask min–max</th><th className="num">CEX best bid</th><th className="num">CEX best ask</th></tr></thead>
+            <tbody>
+              {rows.map(([p, q]) => (
+                <tr key={p}>
+                  <td><Link href={`/pool/${p}`}>{q.symbol}</Link></td>
+                  <td className="num">{rng(q.dex.bid?.min, q.dex.bid?.max)}</td>
+                  <td className="num">{rng(q.dex.ask?.min, q.dex.ask?.max)}</td>
+                  <td className="num">{rng(q.cex?.best_bid?.min, q.cex?.best_bid?.max)}</td>
+                  <td className="num">{rng(q.cex?.best_ask?.min, q.cex?.best_ask?.max)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted small">
+          USD. As of {new Date(quotes.generated_at * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. CEX bid/ask are
+          estimates (CoinGecko reports last price and spread per exchange, not the book); CEX ranges cover only the hours the
+          collector has run so far. Per-exchange detail on each pool page.
+        </p>
+      </div>
+    </>
+  );
+}
+
+type Q = { n: number; median?: number; p10?: number; p90?: number; max?: number };
+type Lag = { lag_s: number; err_bps_at_lag: number; err_bps_at_0: number; identified: boolean };
+type Latency = {
+  start: number; end: number; rounds: number; interval_s: number;
+  cex: Record<string, { ticker_fetch_age_s: Q; ticker_trade_age_s: Q; simple_price_age_s: Q; ticker_vs_live_mid_bps: Q; simple_vs_live_mid_bps: Q; binance_spread_bps: Q; ticker_price_lag?: Lag; simple_price_lag?: Lag }>;
+  dex: Record<string, { lag_s: Q; lag_lower_s: Q; newest_trade_age_s: Q; onchain_txs: number }>;
+  summary?: string[];
+};
+
+const s0 = (x?: number) => (x === undefined ? "–" : `${fixed(x, 0)} s`);
+
+/** How far behind real time CoinGecko's API is, measured against Binance and the Solana chain. */
+function LatencyPanel({ lat }: { lat: Latency }) {
+  const syms = Object.keys(lat.cex);
+  return (
+    <>
+      <h2 className="mt">How fresh is the data?</h2>
+      <div className="panel">
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Coin</th><th className="num">CEX ticker age</th><th className="num">ticker price lag</th><th className="num">/simple/price age</th><th className="num">DEX trade lag</th></tr></thead>
+            <tbody>
+              {syms.map((s) => {
+                const c = lat.cex[s], d = lat.dex[s];
+                return (
+                  <tr key={s}>
+                    <td>{s}</td>
+                    <td className="num">{s0(c.ticker_fetch_age_s.median)} <span className="muted small">p90 {s0(c.ticker_fetch_age_s.p90)}</span></td>
+                    <td className="num">{c.ticker_price_lag?.identified ? `${c.ticker_price_lag.lag_s} s` : "–"}</td>
+                    <td className="num">{s0(c.simple_price_age_s.median)} <span className="muted small">p90 {s0(c.simple_price_age_s.p90)}</span></td>
+                    <td className="num">{d?.lag_s.n ? `${fixed(d.lag_lower_s.median ?? 0, 0)}–${s0(d.lag_s.median)}` : "–"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {lat.summary && <ul className="small" style={{ lineHeight: 1.55, paddingLeft: 18 }}>{lat.summary.map((x) => <li key={x}>{x}</li>)}</ul>}
+        <p className="muted small" style={{ lineHeight: 1.55 }}>
+          Measured {new Date(lat.start * 1000).toISOString().slice(0, 16).replace("T", " ")}–{new Date(lat.end * 1000).toISOString().slice(11, 16)} UTC,
+          {" "}{lat.rounds} rounds every {lat.interval_s} s. CEX ticker age = request time − CoinGecko&apos;s last fetch of Binance;
+          price lag = the delay that best aligns CoinGecko&apos;s Binance price with Binance&apos;s own 1-second prices;
+          DEX lag = time from a swap&apos;s block to its first appearance in CoinGecko&apos;s pool trades (Solana RPC as the
+          truth), shown as median lower–upper bounds: polls every ~{lat.interval_s} s bracket each swap. A dash means no lag
+          could be identified.
+        </p>
+      </div>
+    </>
   );
 }
