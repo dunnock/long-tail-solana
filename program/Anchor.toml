@@ -8,6 +8,7 @@ skip-lint = false
 
 [programs.localnet]
 vol_oracle = "HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt"
+example_amm = "BsYgYRmcMMf9jQ6dK5uCMytC42ukJfHnPijWo7muoaL7"
 
 [provider]
 cluster = "localnet"

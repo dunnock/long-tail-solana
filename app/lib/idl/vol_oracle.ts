@@ -397,6 +397,159 @@ export type VolOracle = {
       ]
     },
     {
+      "name": "subscribeFor",
+      "discriminator": [
+        196,
+        196,
+        169,
+        178,
+        246,
+        104,
+        171,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "subscription",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "beneficiary"
+              }
+            ]
+          }
+        },
+        {
+          "name": "systemProgram",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "beneficiary",
+          "type": "pubkey"
+        },
+        {
+          "name": "days",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "volRange",
+      "docs": [
+        "Subscriber-only: volatility-scaled liquidity range for an AMM (see VolRange)."
+      ],
+      "discriminator": [
+        24,
+        221,
+        155,
+        164,
+        225,
+        70,
+        13,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "subscriber",
+          "signer": true
+        },
+        {
+          "name": "subscription",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "subscriber"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "rangeParams"
+            }
+          }
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "volRange"
+        }
+      }
+    },
+    {
       "name": "withdraw",
       "discriminator": [
         183,
@@ -559,6 +712,16 @@ export type VolOracle = {
       "code": 6008,
       "name": "wrongFeed",
       "msg": "Feed account does not match the pool"
+    },
+    {
+      "code": 6009,
+      "name": "subscriptionExpired",
+      "msg": "No active subscription for this signer"
+    },
+    {
+      "code": 6010,
+      "name": "badRangeParams",
+      "msg": "Range params: horizon 0..=2, k_x100 > 0, tick_spacing > 0, min <= max"
     }
   ],
   "types": [
@@ -668,6 +831,46 @@ export type VolOracle = {
           },
           {
             "name": "flags",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "rangeParams",
+      "docs": [
+        "Parameters of `vol_range`: half-width = k * sigma(horizon), clamped to [min, max] bps."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "horizon",
+            "docs": [
+              "0 = 1h, 1 = 24h, 2 = 7d: match it to how often the AMM re-centres its range"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "kX100",
+            "docs": [
+              "multiplier x100 (200 = 2.00 sigma)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "minHalfWidthBps",
+            "type": "u32"
+          },
+          {
+            "name": "maxHalfWidthBps",
+            "type": "u32"
+          },
+          {
+            "name": "tickSpacing",
+            "docs": [
+              "the CLMM's tick spacing; the tick half-width is rounded up to a multiple of it"
+            ],
             "type": "u16"
           }
         ]
@@ -807,6 +1010,42 @@ export type VolOracle = {
           {
             "name": "bump",
             "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "volRange",
+      "docs": [
+        "Returned by `vol_range`. The range is symmetric in log price:",
+        "[P * e^-w, P * e^+w] with w = half_width_bps / 10_000, i.e. current tick -/+ tick_half_width."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "halfWidthBps",
+            "type": "u32"
+          },
+          {
+            "name": "tickHalfWidth",
+            "type": "i32"
+          },
+          {
+            "name": "sigmaBps",
+            "type": "u32"
+          },
+          {
+            "name": "tier",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u16"
+          },
+          {
+            "name": "updatedAt",
+            "type": "i64"
           }
         ]
       }

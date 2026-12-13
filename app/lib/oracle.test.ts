@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { BorshAccountsCoder, BorshInstructionCoder, BN, type Idl } from "@anchor-lang/core";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import idl from "./idl/vol_oracle.json";
-import { decodeConfig, decodeFeed, decodeSubscription, encodeInitialize, encodePublish, encodeQuote, encodeSubscribe, encodeWithdraw } from "./oracle";
+import { decodeConfig, decodeFeed, decodeSubscription, decodeVolRange, encodeInitialize, encodePublish, encodeQuote, encodeSubscribe, encodeSubscribeFor, encodeVolRange, encodeWithdraw } from "./oracle";
 
 const ix = new BorshInstructionCoder(idl as unknown as Idl);
 const acc = new BorshAccountsCoder(idl as unknown as Idl);
@@ -23,6 +23,22 @@ test("instruction encodings match Anchor", () => {
     encodePublish(pool, { base_mint: base, ...v, reserve_usd: BigInt(1_500_000) }),
     ix.encode("publish", { pool, values: { base_mint: base, ...v, reserve_usd: new BN(1_500_000) } }),
   );
+});
+
+test("AMM range codecs match Anchor", () => {
+  const who = pk(), pool = pk();
+  assert.deepEqual(encodeSubscribeFor(who, 30), ix.encode("subscribe_for", { beneficiary: who, days: 30 }));
+  const p = { horizon: 1, k_x100: 200, min_half_width_bps: 100, max_half_width_bps: 5000, tick_spacing: 64 };
+  assert.deepEqual(encodeVolRange(pool, p), ix.encode("vol_range", { pool, params: p }));
+  // return data: u32 half_width_bps, i32 tick_half_width, u32 sigma_bps, u8 tier, u16 flags, i64 updated_at
+  const b = Buffer.alloc(23);
+  b.writeUInt32LE(1300, 0); b.writeInt32LE(1344, 4); b.writeUInt32LE(650, 8); b.writeUInt8(1, 12); b.writeUInt16LE(513, 13);
+  b.writeBigInt64LE(BigInt(1_797_000_000), 15);
+  assert.deepEqual(decodeVolRange(b), { halfWidthBps: 1300, tickHalfWidth: 1344, sigmaBps: 650, tier: 1, flags: 513, updatedAt: 1_797_000_000 });
+  assert.throws(() => encodeVolRange(pool, { ...p, k_x100: 70_000 }), RangeError);
+  const vr = idl.types.find((t) => t.name === "VolRange")!;
+  assert.deepEqual((vr.type as { fields: { name: string }[] }).fields.map((f) => f.name),
+    ["half_width_bps", "tick_half_width", "sigma_bps", "tier", "flags", "updated_at"]);
 });
 
 test("account decoders match Anchor", async () => {

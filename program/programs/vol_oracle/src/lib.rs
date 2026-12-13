@@ -33,6 +33,15 @@ pub mod vol_oracle {
         instructions::subscribe::handle_subscribe(ctx, days)
     }
 
+    pub fn subscribe_for(ctx: Context<SubscribeFor>, beneficiary: Pubkey, days: u16) -> Result<()> {
+        instructions::subscribe::handle_subscribe_for(ctx, beneficiary, days)
+    }
+
+    /// Subscriber-only: volatility-scaled liquidity range for an AMM (see VolRange).
+    pub fn vol_range(ctx: Context<VolRangeAccounts>, pool: Pubkey, params: RangeParams) -> Result<VolRange> {
+        instructions::vol_range::handle_vol_range(ctx, pool, params)
+    }
+
     pub fn publish(ctx: Context<Publish>, pool: Pubkey, values: FeedValues) -> Result<()> {
         instructions::publish::handle_publish(ctx, pool, values)
     }

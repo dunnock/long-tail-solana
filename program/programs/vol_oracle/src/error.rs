@@ -20,4 +20,8 @@ pub enum OracleError {
     TierD,
     #[msg("Feed account does not match the pool")]
     WrongFeed,
+    #[msg("No active subscription for this signer")]
+    SubscriptionExpired,
+    #[msg("Range params: horizon 0..=2, k_x100 > 0, tick_spacing > 0, min <= max")]
+    BadRangeParams,
 }

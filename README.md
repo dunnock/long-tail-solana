@@ -74,6 +74,8 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
 | `subscribe(days)` | user pays `days × price` SOL into the Config PDA; `Subscription` PDA (`["sub", user]`) gets `expires_at` (extends an active one) |
 | `publish(pool, values)` | publisher writes a `VolFeed` PDA (`["feed", pool]`): σ 1h/24h/7d (bps), haircut, k99, tier, model, risk-flag bits, reserve, timestamp |
 | `quote(pool, collateral_value)` | reference consumer: refuses stale (> 3 h) or tier-D feeds, returns `value × (1 − haircut)` as return data |
+| `subscribe_for(beneficiary, days)` | same payment, for someone else's `Subscription` PDA, e.g. an AMM program's PDA |
+| `vol_range(pool, params)` | **subscribers only**: the signer must own a live `["sub", signer]` PDA; returns a liquidity range that scales with forecast σ (below) |
 | `withdraw(amount)`, `set_config` | authority only; withdraw keeps the Config rent-exempt |
 
 - **Wallets**: the Next.js app uses Solana wallet-adapter (Phantom, Solflare, Backpack, … via Wallet Standard)
@@ -83,6 +85,34 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
   (valid 5 min, each signature accepted once, 20 requests/min per wallet) and reads the wallet's `Subscription`
   PDA. 401 bad signature, 402 no active subscription, 429 replay or rate limit.
 - **Composability**: any program can take a `VolFeed` account as input (seeds `["feed", pool]`); see `/onchain`.
+
+### For AMMs: vol-scaled liquidity ranges (`/amm`)
+
+A concentrated-liquidity AMM (or an LP keeper) re-centres its range with one CPI:
+
+```
+w = clamp(k · σ_h, w_min, w_max)      lower = P·e^(−w), upper = P·e^(+w)
+tick_half_width = ceil(w / ln 1.0001), rounded up to tick_spacing
+```
+
+Narrow when calm (more depth per dollar), wide when volatile (fewer out-of-range hours). `vol_range` returns
+`{half_width_bps, tick_half_width, sigma_bps, tier, flags, updated_at}`, refuses stale feeds and non-subscribers, and
+passes the tier so the AMM can pull liquidity from tier-D pools. The AMM's PDA is the subscriber
+(`subscribe_for(amm_pda, days)`, payable from any wallet) and signs the CPI with its seeds.
+`program/programs/example_amm` is a compiled, tested integration: its `recenter` fails without a subscription or for anyone but its keeper, and
+returns ±808 ticks at σ24 = 4%, ±2408 at 12% (k = 2, spacing 8). Off-chain keepers sign a `vol_range` simulation
+with their subscribed key (`npm run amm-range -- <pool> 2 64 <tick>`) or use the signed API.
+
+Backtest (`engine/longtail/amm.py`, hold-out of 85 pools, re-centre every 24h, k = 2): vol-scaled ±2σ24 holds
+97.8% of hourly closes in range vs 97.3% for a static range with the same liquidity per dollar (+0.5 pp, t 5.6; 67% of pools) and
+97.1% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.3%. The
++12% against a static range with the same *average* width is mostly the effect of varying the width at all (the
+placebo gets much of it), so we don't claim it. Read it as risk control, not a yield booster; IL, gas and
+re-centring swaps are not modelled. k = 1.5, 2, 3 tried, all reported on the page.
+
+What the gate covers: `vol_range` in a real transaction or CPI and the live API. The AMM must gate who can trigger
+its CPI (`example_amm` allows only its keeper, set by the upgrade authority), or callers could use its subscription. Solana accounts are public, so the
+raw hourly `VolFeed` values are readable by anyone, and a simulation without signature checks can name any signer.
 
 Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the
 consumer rejects stale data, and every number can be recomputed from CoinGecko data with this repo.
@@ -100,15 +130,15 @@ cp app/.env.example app/.env.local          # put your CoinGecko key in COINGECK
 cd engine && uv sync
 export COINGECKO_API_KEY=...                  # or ~/.config/coingecko/key.env
 uv run longtail run                           # ~700 API calls, ~5 min; `uv run longtail calibrate` reuses the cache
-uv run python -m pytest -q                    # 6 tests (estimators on simulated paths, no look-ahead, rules)
+uv run python -m pytest -q                    # 9 tests (estimators on simulated paths, no look-ahead, rules, AMM ranges)
 
 # 2) app: UI + API (uses the devnet program by default)
 cd ../app && npm ci
-npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth
+npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth, range math
 npm run dev                                   # http://localhost:3000
 
 # 3) program (optional: it is already on devnet)
-cd ../program && anchor build && cargo test   # LiteSVM tests: subscribe, publish, quote, withdraw
+cd ../program && anchor build && cargo test   # LiteSVM: subscribe, publish, quote, withdraw, vol_range gate, example_amm CPI
 solana program deploy target/deploy/vol_oracle.so --program-id target/deploy/vol_oracle-keypair.json
 cd ../app && npm run init-oracle              # creates the Config PDA (AUTHORITY_KEYPAIR, PUBLISHER)
 npm run publish-feeds                         # writes the top real pools (+3 phantom examples) to VolFeed PDAs
@@ -124,9 +154,9 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 ## Repository
 
 ```
-engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), CLI
-program/  Anchor program vol_oracle + LiteSVM tests
-app/      Next.js 16: pages (risk feed, pool, calibration, onchain, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client)
+engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range backtest (amm.py), CLI
+program/  Anchor programs vol_oracle and example_amm (sample CPI integration) + LiteSVM tests
+app/      Next.js 16: pages (risk feed, pool, calibration, onchain, for AMMs, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range)
 ```
 
 The TypeScript port of the estimators and risk rules (`app/lib/vol.ts`, `app/lib/risk.ts`) serves the live API; a

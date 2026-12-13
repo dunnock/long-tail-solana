@@ -256,3 +256,102 @@ fn withdraw_only_by_authority_and_keeps_rent() {
     let cfg: Config = read(&env.svm, &env.config);
     assert_eq!((cfg.price_per_day, cfg.publisher), (1, new_pub));
 }
+
+fn range_params(horizon: u8, k_x100: u16) -> vol_oracle::RangeParams {
+    vol_oracle::RangeParams { horizon, k_x100, min_half_width_bps: 50, max_half_width_bps: 5_000, tick_spacing: 8 }
+}
+
+fn vol_range_ix(subscriber: &Pubkey, pool: Pubkey, params: vol_oracle::RangeParams) -> Instruction {
+    Instruction::new_with_bytes(
+        vol_oracle::id(),
+        &vol_oracle::instruction::VolRange { pool, params }.data(),
+        vol_oracle::accounts::VolRangeAccounts {
+            subscriber: *subscriber,
+            subscription: pda(&[b"sub", subscriber.as_ref()]),
+            feed: pda(&[b"feed", pool.as_ref()]),
+        }
+        .to_account_metas(None),
+    )
+}
+
+fn subscribe_for_ix(env: &Env, payer: &Pubkey, beneficiary: Pubkey, days: u16) -> Instruction {
+    Instruction::new_with_bytes(
+        vol_oracle::id(),
+        &vol_oracle::instruction::SubscribeFor { beneficiary, days }.data(),
+        vol_oracle::accounts::SubscribeFor {
+            payer: *payer,
+            config: env.config,
+            subscription: pda(&[b"sub", beneficiary.as_ref()]),
+            system_program: system_program::ID,
+        }
+        .to_account_metas(None),
+    )
+}
+
+#[test]
+fn range_math() {
+    use vol_oracle::compute_range;
+    // 650 bp sigma x 2.00 = 1300 bp -> 1300 * 1.00005 = 1300.065 -> 1301 ticks -> spacing 8 -> 1304
+    assert_eq!(compute_range(650, &range_params(1, 200)).unwrap(), (1_300, 1_304));
+    // clamped below and above
+    assert_eq!(compute_range(10, &range_params(1, 200)).unwrap().0, 50);
+    assert_eq!(compute_range(9_000, &range_params(1, 200)).unwrap().0, 5_000);
+    // lower vol -> narrower range
+    assert!(compute_range(300, &range_params(1, 200)).unwrap().1 < compute_range(900, &range_params(1, 200)).unwrap().1);
+    let mut bad = range_params(3, 200);
+    assert!(compute_range(650, &bad).is_err());
+    bad = range_params(1, 0);
+    assert!(compute_range(650, &bad).is_err());
+}
+
+#[test]
+fn vol_range_is_subscriber_only() {
+    use anchor_lang::AnchorDeserialize;
+    let mut env = setup();
+    let pool = Pubkey::new_unique();
+    let pk = env.publisher.pubkey();
+    let ix = publish_ix(&env, &pk, pool, values(1, 2_000));
+    send(&mut env.svm, ix, &[&env.publisher]).unwrap();
+
+    // a wallet without a subscription is refused (its Subscription PDA does not exist)
+    let stranger = Keypair::new();
+    env.svm.airdrop(&stranger.pubkey(), 1_000_000_000).unwrap();
+    assert!(send(&mut env.svm, vol_range_ix(&stranger.pubkey(), pool, range_params(1, 200)), &[&stranger]).is_err());
+
+    // subscriber: gets the range as return data
+    let amm = Keypair::new();
+    env.svm.airdrop(&amm.pubkey(), 1_000_000_000).unwrap();
+    let ix = subscribe_ix(&env, &amm.pubkey(), 2);
+    send(&mut env.svm, ix, &[&amm]).unwrap();
+    let meta = send(&mut env.svm, vol_range_ix(&amm.pubkey(), pool, range_params(1, 200)), &[&amm]).unwrap();
+    let r = vol_oracle::VolRange::try_from_slice(&meta.return_data.data).unwrap();
+    assert_eq!((r.half_width_bps, r.tick_half_width, r.sigma_bps, r.tier), (1_300, 1_304, 650, 1));
+    let meta = send(&mut env.svm, vol_range_ix(&amm.pubkey(), pool, range_params(0, 200)), &[&amm]).unwrap();
+    let r1h = vol_oracle::VolRange::try_from_slice(&meta.return_data.data).unwrap();
+    assert_eq!(r1h.sigma_bps, 120);
+
+    // borrowing someone else's subscription: the PDA must belong to the signer
+    let mut ix = vol_range_ix(&stranger.pubkey(), pool, range_params(1, 200));
+    ix.accounts[1].pubkey = pda(&[b"sub", amm.pubkey().as_ref()]);
+    assert!(send(&mut env.svm, ix, &[&stranger]).is_err());
+
+    // a subscription bought for another key (e.g. an AMM program PDA) works for that key only
+    let beneficiary = Keypair::new();
+    env.svm.airdrop(&beneficiary.pubkey(), 1_000_000_000).unwrap();
+    let ix = subscribe_for_ix(&env, &amm.pubkey(), beneficiary.pubkey(), 1);
+    send(&mut env.svm, ix, &[&amm]).unwrap();
+    assert!(send(&mut env.svm, vol_range_ix(&beneficiary.pubkey(), pool, range_params(1, 150)), &[&beneficiary]).is_ok());
+
+    // stale feed refused (2 h 59 m is fine, 3 h + 1 s is not)
+    let mut clock = env.svm.get_sysvar::<Clock>();
+    clock.unix_timestamp += 3 * 3_600 + 1;
+    env.svm.set_sysvar(&clock);
+    assert!(send(&mut env.svm, vol_range_ix(&amm.pubkey(), pool, range_params(1, 200)), &[&amm]).is_err());
+
+    // expired subscription refused even with a fresh feed
+    clock.unix_timestamp += 2 * 86_400;
+    env.svm.set_sysvar(&clock);
+    let ix = publish_ix(&env, &pk, pool, values(1, 2_000));
+    send(&mut env.svm, ix, &[&env.publisher]).unwrap();
+    assert!(send(&mut env.svm, vol_range_ix(&amm.pubkey(), pool, range_params(1, 200)), &[&amm]).is_err());
+}

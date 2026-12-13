@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import calibrate, history, risk, universe
+from . import amm, calibrate, history, risk, universe
 from .cg import CoinGecko
 from .vol import HORIZONS, MODELS, annualise, bar_variances, forecasts, latest, realised
 
@@ -124,6 +124,10 @@ def main(argv=None):
     calib["excluded_phantom_or_wash"] = len(bad)
     calib["generated_at"] = int(time.time())
     write(a.out / "calibration.json", calib)
+    ranges = amm.run(calib_frames, {p["address"]: p["symbol"] for p in pools},
+                     model=calib["horizons"]["24h"]["picked_model"])  # the model the feed publishes
+    ranges["generated_at"] = calib["generated_at"]
+    write(a.out / "amm.json", ranges)
     for hz, r in calib["horizons"].items():
         print(f"  {hz}: pick={r['picked_model']} k99={r['k99_design']:.2f} "
               + " ".join(f"{m}:{r['holdout']['models'][m]['qlike']:.3f}" for m in MODELS))

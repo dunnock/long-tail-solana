@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pandas as pd
 
-from longtail import calibrate, risk
+from longtail import amm, calibrate, risk
 from longtail.vol import bar_variances, forecasts, latest, realised, to_frame
 
 
@@ -97,3 +97,21 @@ def test_design_rows_do_not_see_holdout():
         p = calibrate.panel(frames, hz)
         cut = p.loc[p["period"] == "holdout", "t"].min()
         assert (p.loc[p["period"] == "design", "t"] + pd.Timedelta(hours=h) < cut).all()
+
+
+def test_vol_scaled_range_beats_static_when_vol_switches():
+    # alternating calm / wild regimes: a vol-scaled range should stay in range more often than a
+    # static range with the same capital efficiency (harmonic-mean width), and beat its placebo
+    calm = gbm_rows(n_hours=300, sigma_h=0.005, seed=1)[::-1]
+    wild = gbm_rows(n_hours=300, sigma_h=0.03, seed=2)[::-1]
+    rows, t, p = [], 1_700_000_000, 1.0
+    for block in [calm, wild] * 4:
+        for r in block:
+            scale = p / block[0][1]
+            rows.append([t, r[1] * scale, r[2] * scale, r[3] * scale, r[4] * scale, r[5]])
+            t += 3600
+        p = rows[-1][4]
+    res = amm.simulate(to_frame(rows[::-1]), k=2.0)
+    assert res["dynamic"]["in_range"] > res["static_eq"]["in_range"] + 0.02
+    assert res["dynamic"]["efficiency"] > res["shuffled"]["efficiency"]
+    assert abs(res["static_mean"]["mean_width"] - res["dynamic"]["mean_width"]) < 1e-12

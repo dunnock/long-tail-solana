@@ -79,3 +79,28 @@ pub struct Published {
     pub tier: u8,
     pub flags: u16,
 }
+
+/// Parameters of `vol_range`: half-width = k * sigma(horizon), clamped to [min, max] bps.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug)]
+pub struct RangeParams {
+    /// 0 = 1h, 1 = 24h, 2 = 7d: match it to how often the AMM re-centres its range
+    pub horizon: u8,
+    /// multiplier x100 (200 = 2.00 sigma)
+    pub k_x100: u16,
+    pub min_half_width_bps: u32,
+    pub max_half_width_bps: u32,
+    /// the CLMM's tick spacing; the tick half-width is rounded up to a multiple of it
+    pub tick_spacing: u16,
+}
+
+/// Returned by `vol_range`. The range is symmetric in log price:
+/// [P * e^-w, P * e^+w] with w = half_width_bps / 10_000, i.e. current tick -/+ tick_half_width.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq)]
+pub struct VolRange {
+    pub half_width_bps: u32,
+    pub tick_half_width: i32,
+    pub sigma_bps: u32,
+    pub tier: u8,
+    pub flags: u16,
+    pub updated_at: i64,
+}

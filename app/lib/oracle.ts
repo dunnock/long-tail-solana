@@ -25,7 +25,11 @@ export const connection = (url = RPC_URL) => new Connection(url, "confirmed");
 class W {
   private parts: Uint8Array[] = [];
   bytes(b: Uint8Array) { this.parts.push(b); return this; }
-  private num(n: number, size: number, f: (v: DataView) => void) { const b = new Uint8Array(size); f(new DataView(b.buffer)); return this.bytes(b); }
+  private num(n: number, size: number, f: (v: DataView) => void) {
+    // DataView setters wrap silently; refuse values the Rust type can't hold
+    if (size < 8 && !(Number.isInteger(n) && n >= 0 && n < 2 ** (8 * size))) throw new RangeError(`${n} does not fit in u${8 * size}`);
+    const b = new Uint8Array(size); f(new DataView(b.buffer)); return this.bytes(b);
+  }
   u8(v: number) { return this.num(v, 1, (d) => d.setUint8(0, v)); }
   u16(v: number) { return this.num(v, 2, (d) => d.setUint16(0, v, true)); }
   u32(v: number) { return this.num(v, 4, (d) => d.setUint32(0, v, true)); }
@@ -35,12 +39,13 @@ class W {
 }
 
 class R {
-  private o = 8; // skip discriminator
   private d: DataView;
-  constructor(private b: Uint8Array) { this.d = new DataView(b.buffer, b.byteOffset, b.byteLength); }
+  // o = 8 skips an account discriminator; return data (set_return_data) has none
+  constructor(private b: Uint8Array, private o = 8) { this.d = new DataView(b.buffer, b.byteOffset, b.byteLength); }
   u8() { return this.d.getUint8(this.o++); }
   u16() { const v = this.d.getUint16(this.o, true); this.o += 2; return v; }
   u32() { const v = this.d.getUint32(this.o, true); this.o += 4; return v; }
+  i32() { const v = this.d.getInt32(this.o, true); this.o += 4; return v; }
   u64() { const v = this.d.getBigUint64(this.o, true); this.o += 8; return Number(v); }
   i64() { const v = this.d.getBigInt64(this.o, true); this.o += 8; return Number(v); }
   pk() { const v = new PublicKey(this.b.slice(this.o, this.o + 32)); this.o += 32; return v.toBase58(); }
@@ -155,6 +160,42 @@ export const initializeIx = (authority: PublicKey, pricePerDay: bigint, publishe
 export const quoteIx = (pool: PublicKey, value: bigint) => new TransactionInstruction({
   programId, data: encodeQuote(pool, value), keys: [{ pubkey: feedPda(pool), isSigner: false, isWritable: false }],
 });
+
+// ---- AMM range (subscriber-only) -------------------------------------------------------
+export type RangeParams = { horizon: number; k_x100: number; min_half_width_bps: number; max_half_width_bps: number; tick_spacing: number };
+export type VolRange = { halfWidthBps: number; tickHalfWidth: number; sigmaBps: number; tier: number; flags: number; updatedAt: number };
+
+export const encodeSubscribeFor = (beneficiary: PublicKey, days: number) =>
+  new W().bytes(IX_DISC.subscribe_for).pk(beneficiary).u16(days).done();
+export const encodeVolRange = (pool: PublicKey, p: RangeParams) =>
+  new W().bytes(IX_DISC.vol_range).pk(pool).u8(p.horizon).u16(p.k_x100).u32(p.min_half_width_bps)
+    .u32(p.max_half_width_bps).u16(p.tick_spacing).done();
+
+/** Pay for someone else's subscription, e.g. an AMM program's PDA that will call vol_range via CPI. */
+export const subscribeForIx = (payer: PublicKey, beneficiary: PublicKey, days: number) => new TransactionInstruction({
+  programId, data: encodeSubscribeFor(beneficiary, days),
+  keys: [
+    { pubkey: payer, isSigner: true, isWritable: true },
+    { pubkey: configPda(), isSigner: false, isWritable: true },
+    { pubkey: subPda(beneficiary), isSigner: false, isWritable: true }, sys,
+  ],
+});
+
+/** Only a signer with a live Subscription PDA gets a range back; anything else fails onchain. */
+export const volRangeIx = (subscriber: PublicKey, pool: PublicKey, p: RangeParams) => new TransactionInstruction({
+  programId, data: encodeVolRange(pool, p),
+  keys: [
+    { pubkey: subscriber, isSigner: true, isWritable: false },
+    { pubkey: subPda(subscriber), isSigner: false, isWritable: false },
+    { pubkey: feedPda(pool), isSigner: false, isWritable: false },
+  ],
+});
+
+/** Decodes vol_range's return data (Borsh, no discriminator). */
+export function decodeVolRange(data: Uint8Array): VolRange {
+  const r = new R(data, 0);
+  return { halfWidthBps: r.u32(), tickHalfWidth: r.i32(), sigmaBps: r.u32(), tier: r.u8(), flags: r.u16(), updatedAt: r.i64() };
+}
 
 export const TIERS = ["A", "B", "C", "D"] as const;
 export const MODEL_IDS: Record<string, number> = { ewma: 0, cc: 1, park: 2, gk: 3 };

@@ -12,6 +12,7 @@ const LINKS = [
   ["/", "Risk feed"],
   ["/calibration", "Calibration"],
   ["/onchain", "Onchain"],
+  ["/amm", "For AMMs"],
   ["/subscribe", "Subscribe & API"],
 ] as const;
 
