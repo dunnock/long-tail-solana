@@ -6,14 +6,15 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import Link from "next/link";
 import { decodeVolRange, volRangeIx, TIERS, type VolRange } from "@/lib/oracle";
 import { computeRange, rangeBounds } from "@/lib/range";
-import { RUST_CPI, TS_API, TS_KEEPER, TS_SUBSCRIBE } from "@/lib/amm-samples";
+import { RUST_CPI, TS_API, TS_KEEPER, TS_MM, TS_SUBSCRIBE } from "@/lib/amm-samples";
+import { MmPanel } from "@/components/MmPanel";
 import { useSubscription } from "@/components/useSubscription";
 import { fixed, pct } from "@/lib/format";
 import type { Quotes, Snapshot } from "@/lib/types";
 import { px } from "@/components/QuoteBands";
 import AmmByCoin, { type AmmPoolRow } from "@/components/AmmByCoin";
 
-type Pt = { t: number; price: number; sigma24_forecast: number | null };
+type Pt = { t: number; price: number; sigma24_forecast: number | null; sigma1_ewma?: number | null; sigma1_mc_ewma?: number | null };
 type Detail = { pool: string; symbol: string; series: Pt[] };
 type Cmp = { in_range_diff: number; in_range_t: number; pools_more_in_range: number; efficiency_gain: number; efficiency_t: number; pools_more_efficient: number };
 type ByK = { n_pools: number; mean_width_dynamic: number; in_range_dynamic: number; in_range_static_mean: number; in_range_static_eq: number; in_range_shuffled: number; vs_static_mean: Cmp; vs_static_eq: Cmp; vs_shuffled: Cmp; pools?: AmmPoolRow[] };
@@ -21,7 +22,7 @@ type Amm = { protocol: { recenter_hours: number; period: string; variants_tried:
 
 const KS = [1.5, 2, 3];
 const MIN_W = 0.01, MAX_W = 0.5;
-const SAMPLES = { rust: ["Rust: CPI from your AMM", RUST_CPI], sub: ["Subscribe your AMM's PDA", TS_SUBSCRIBE], keeper: ["TS keeper (onchain gate)", TS_KEEPER], api: ["TS keeper (signed API)", TS_API] } as const;
+const SAMPLES = { mm: ["TS market maker", TS_MM], rust: ["Rust: CPI from your AMM", RUST_CPI], sub: ["Subscribe your AMM's PDA", TS_SUBSCRIBE], keeper: ["TS keeper (onchain gate)", TS_KEEPER], api: ["TS keeper (signed API)", TS_API] } as const;
 
 /** Re-centre every 24h on the close; dynamic half-width k*sigma24, static = same capital efficiency. */
 function bands(series: Pt[], k: number) {
@@ -50,7 +51,7 @@ export default function AmmPage() {
   const [pool, setPool] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [k, setK] = useState(2);
-  const [tab, setTab] = useState<keyof typeof SAMPLES>("rust");
+  const [tab, setTab] = useState<keyof typeof SAMPLES>("mm");
   const [quotes, setQuotes] = useState<Quotes | null>(null);
   const [lat, setLat] = useState<Latency | null>(null);
 
@@ -77,7 +78,7 @@ export default function AmmPage() {
 
   return (
     <>
-      <h1>Vol-scaled liquidity ranges for AMMs</h1>
+      <h1>Vol-scaled ranges and spreads for AMMs and market makers</h1>
       <p className="lead">
         A concentrated-liquidity position earns fees only while the price is inside its range, and its depth per
         dollar grows as the range narrows. A fixed width is either too tight when the market is wild (out of range,
@@ -206,6 +207,14 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
           ) : null}
         </>
       )}
+
+      <h2 className="mt">For market makers: spreads that follow the next hour&apos;s volatility</h2>
+      <p className="lead">
+        A maker quoting a long-tail token gets picked off when the price runs through its quotes. The oracle&apos;s hour feed
+        gives the next hour&apos;s σ two ways, the EWMA and the market-corrected EWMA (own vol + BTC + SOL), in one account: quote
+        at ±k·σ and the spread widens before the wild hours instead of after them.
+      </p>
+      <MmPanel series={detail && detail.pool === pool ? detail.series : null} symbol={detail?.symbol ?? ""} />
 
       <h2 className="mt">Sample code</h2>
       <div className="filters">

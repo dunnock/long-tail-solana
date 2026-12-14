@@ -7,6 +7,11 @@ import { CRITICAL } from "@/lib/risk";
 import { Flags, Tier } from "@/components/Flags";
 
 type Filter = "real" | "lendable" | "flagged" | "all";
+type Value = {
+  model: { better: number; n: number } | null;
+  amm: { pp: number; share: number; n: number } | null;
+  mm: { bps: number; share: number; n: number; cost: number; be: number | null } | null;
+};
 type SortKey = "reserve" | "sigma" | "haircut" | "tier";
 
 const isPhantom = (p: PoolRec) => p.flags.phantom_reserve || p.flags.wash_volume;
@@ -18,10 +23,18 @@ export default function Home() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<SortKey>("reserve");
   const router = useRouter();
+  const [value, setValue] = useState<Value | null>(null);
 
   useEffect(() => {
     fetch("/data/snapshot.json").then((r) => r.json()).then(setSnap);
     fetch("/data/calibration.json").then((r) => r.json()).then(setCalib);
+    const get = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => setValue({
+      model: m?.horizons?.["1h"]?.holdout?.dm?.ewma ? { better: m.horizons["1h"].holdout.dm.ewma.pools_better, n: m.n_pools } : null,
+      amm: a?.by_k?.["2.0"]?.vs_static_eq ? { pp: a.by_k["2.0"].vs_static_eq.in_range_diff * 100, share: a.by_k["2.0"].vs_static_eq.pools_more_in_range, n: a.by_k["2.0"].n_pools } : null,
+      mm: mm?.by_k?.["1.0"]?.vs?.["mc_ewma:fixed"] ? { bps: mm.by_k["1.0"].vs["mc_ewma:fixed"].mean_gain_bps, share: mm.by_k["1.0"].vs["mc_ewma:fixed"].pools_better,
+        n: mm.n_pools, cost: mm.protocol.cost_bps_per_fill, be: mm.by_k["1.0"].vs["mc_ewma:fixed"].breakeven_cost_bps ?? null } : null,
+    }));
   }, []);
 
   const stats = useMemo(() => {
@@ -70,6 +83,32 @@ export default function Home() {
         </div>
       </div>
 
+      {value && (value.model || value.amm || value.mm) && (
+        <>
+          <h2 className="mt">What the forecast is worth (backtests on each pool&apos;s last 40% of hours)</h2>
+          <div className="grid g3">
+            {value.model && (
+              <a className="panel stat" href="/calibration">
+                <div className="v good">{pct(value.model.better, 0)}</div>
+                <div className="l">of {value.model.n} pools where the market-corrected EWMA (own vol + BTC + SOL) predicted the next hour&apos;s volatility better than the plain EWMA →</div>
+              </a>
+            )}
+            {value.amm && (
+              <a className="panel stat" href="/amm">
+                <div className="v good">+{value.amm.pp.toFixed(1)} pp</div>
+                <div className="l">AMM / LP: more of the hours with the price inside the range (±2σ, vol-scaled) than a fixed range with the same liquidity per dollar; {pct(value.amm.share, 0)} of {value.amm.n} pools →</div>
+              </a>
+            )}
+            {value.mm && (
+              <a className="panel stat" href="/amm">
+                <div className={`v ${value.mm.bps > 0 ? "good" : "amber"}`}>{value.mm.bps > 0 ? "+" : ""}{value.mm.bps.toFixed(1)} bp/hour</div>
+                <div className="l">Market maker quoting ±1σ around the price, vs a fixed spread of the same average width: P&amp;L per hour per unit quoted, better in {pct(value.mm.share, 0)} of {value.mm.n} pools. Both lose at a {value.mm.cost} bp cost per fill; the edge is gone above {value.mm.be ? `~${value.mm.be.toFixed(0)}` : "–"} bp →</div>
+              </a>
+            )}
+          </div>
+        </>
+      )}
+
       <div className="filters">
         {(["real", "lendable", "flagged", "all"] as Filter[]).map((f) => (
           <button key={f} className={filter === f ? "on" : ""} onClick={() => setFilter(f)}>
@@ -79,7 +118,7 @@ export default function Home() {
         <span className="spacer" />
         <select className="in" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
           <option value="reserve">Sort: reserve</option>
-          <option value="sigma">Sort: σ 24h</option>
+          <option value="sigma">Sort: typical move 24h</option>
           <option value="haircut">Sort: haircut</option>
           <option value="tier">Sort: tier</option>
         </select>
@@ -91,7 +130,7 @@ export default function Home() {
           <thead>
             <tr>
               <th>Tier</th><th>Pool</th><th>DEX</th>
-              <th className="num">σ 1h</th><th className="num">σ 24h</th><th className="num">σ 7d</th>
+              <th className="num" title="forecast standard deviation of the price move">Typical move 1h</th><th className="num">24h</th><th className="num">7d</th>
               <th className="num">Haircut @$10k</th><th className="num">Reserve</th><th className="num">Vol 24h</th><th>Flags</th>
             </tr>
           </thead>
@@ -115,8 +154,9 @@ export default function Home() {
         {!snap && <div className="muted" style={{ padding: 16 }}>Loading…</div>}
       </div>
       <p className="muted small">
-        σ = forecast standard deviation of the log price change over the horizon (not annualised), model picked on the
-        design period ({pick}). Haircut = 99% downside move over 24h (k99 = {h24?.k99_design.toFixed(2) ?? "…"}σ, calibrated out of
+        Typical move = the forecast standard deviation (σ) of the price change over the next hour, day or week, not annualised:
+        for normally distributed moves about 2 in 3 would be smaller; DEX hours are often flat, so more are (model picked on
+        the design period: {pick}). Haircut = 99% downside move over 24h (k99 = {h24?.k99_design.toFixed(2) ?? "…"}σ, calibrated out of
         sample) + price impact of selling $10k into the pool. Snapshot {snap ? ago(snap.generated_at) : "…"}.
       </p>
     </>

@@ -277,6 +277,13 @@ def describe(model: dict) -> dict:
             "beta": dict(zip(names(model["N"], model["use_mkt"]), map(float, model["beta"])))}
 
 
+def from_describe(d: dict) -> dict:
+    """Inverse of describe(): the beta dict is in names() order."""
+    b = d["beta"]
+    assert list(b) == names(d["N"], d["market"])
+    return {"N": int(d["N"]), "use_mkt": bool(d["market"]), "beta": np.asarray(list(b.values()), float)}
+
+
 def to_json(model: dict) -> dict:
     return {"N": model["N"], "use_mkt": model["use_mkt"], "beta": [float(b) for b in model["beta"]]}
 

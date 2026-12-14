@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from . import amm, calibrate, history, latency, market, mcewma, quotes, risk, universe
+from . import amm, calibrate, history, latency, market, mcewma, mm, quotes, risk, universe
 from .cg import CoinGecko
 from .vol import HORIZONS, MODELS, annualise, bar_variances, forecasts, latest, realised
 
@@ -205,6 +205,19 @@ def main(argv=None):
         except Exception as e:
             print(f"model fit failed, keeping the previous coefficients: {e}")
         model, fitted_at = load_model()
+        try:  # market-maker backtest with the design-period model (each pool's hold-out hours stay out of its fit;
+            # other pools' design hours can overlap them in calendar time)
+            design = mcewma.from_describe(json.loads((a.out / "model.json").read_text())["design_coefficients"][mcewma.PUBLISHED])
+            res = mm.run(calib_frames, mk, design, {p["address"]: p["symbol"] for p in pools})
+            if not res.get("by_k"):
+                raise ValueError("no pool with enough hours")
+            res["generated_at"] = int(time.time())
+            write(a.out / "mm.json", res)
+            b = res["by_k"]["1.0"]["vs"]["mc_ewma:fixed"]
+            print(f"  market maker, +-1 sigma: {b['mean_gain_bps']:+.2f} bps/h vs a fixed spread of the same average width "
+                  f"({b['pools_better']:.0%} of pools)")
+        except Exception as e:
+            print(f"market-maker backtest failed: {e}")
     print(f"model: N={model.get('N')} ({cg.calls} calls)")
 
     pools_dir = a.out / "pools"

@@ -145,20 +145,29 @@ export default function PoolPage() {
               </div>
               {series.some((r) => r.sigma1_mc_ewma != null) && (
                 <div className="panel">
-                  <h3>σ next hour, last 7 days (%)</h3>
+                  <h3>Next hour: forecast σ vs the realised move, last 7 days (%)</h3>
                   <div className="chart">
                     <ResponsiveContainer>
-                      <ComposedChart data={series.slice(-168).map((r) => ({ t: r.t, m: r.sigma1_mc_ewma != null ? r.sigma1_mc_ewma * 100 : null, e: r.sigma1_ewma != null ? r.sigma1_ewma * 100 : null }))}>
+                      <ComposedChart data={series.slice(-169).map((r, i, a) => ({
+                        t: r.t,
+                        // forecast made at the previous close for this hour, and this hour's realised |return|
+                        m: a[i - 1]?.sigma1_mc_ewma != null ? (a[i - 1].sigma1_mc_ewma as number) * 100 : null,
+                        e: a[i - 1]?.sigma1_ewma != null ? (a[i - 1].sigma1_ewma as number) * 100 : null,
+                        rv: a[i - 1]?.price && r.price ? Math.abs(Math.log((r.price as number) / (a[i - 1].price as number))) * 100 : null,
+                      })).slice(1)}>
                         <CartesianGrid stroke="#232d3b" vertical={false} />
                         <XAxis dataKey="t" tickFormatter={day} stroke="#8b98a9" fontSize={11} minTickGap={40} />
                         <YAxis stroke="#8b98a9" fontSize={11} width={40} />
                         <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} labelFormatter={(t) => new Date(Number(t) * 1000).toUTCString()} formatter={(v) => `${Number(v).toFixed(2)}%`} />
                         <Line dataKey="e" stroke="#8b98a9" dot={false} strokeWidth={1} isAnimationActive={false} name="EWMA" />
                         <Line dataKey="m" stroke="#5ec8a0" dot={false} strokeWidth={2} isAnimationActive={false} name="market-corrected EWMA" />
+                        <Line dataKey="rv" stroke="none" dot={{ r: 1.6, fill: "#f2b84b", fillOpacity: 0.7 }} isAnimationActive={false} name="realised |move|" />
                       </ComposedChart>
                     </ResponsiveContainer>
                   </div>
-                  <div className="legend"><span><i style={{ background: "#5ec8a0" }} />market-corrected EWMA</span><span><i style={{ background: "#8b98a9" }} />EWMA (λ 0.94)</span></div>
+                  <div className="legend"><span><i style={{ background: "#5ec8a0" }} />market-corrected EWMA</span><span><i style={{ background: "#8b98a9" }} />EWMA (λ 0.94)</span><span><i style={{ background: "#f2b84b" }} />realised |hourly move|</span></div>
+                  <p className="muted small">For normally distributed moves about 2 in 3 dots would sit under the forecast line and 1 in 20 above twice it;
+                    DEX hours are often flat, so more dots sit at the bottom.</p>
                 </div>
               )}
             </div>

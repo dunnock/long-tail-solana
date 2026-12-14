@@ -83,3 +83,32 @@ const res = await fetch(\`https://<host>/api/vol/\${pool}\`, { method: "POST",
   body: JSON.stringify({ wallet: keeper.publicKey.toBase58(), ts, signature }) });
 const { sigma } = await res.json();            // 402 if the wallet has no live subscription
 const { tickHalfWidth } = computeRange(Math.round(sigma["24h"] * 1e4), params); // lib/range.ts`;
+
+export const TS_MM = `// Market maker: quote around the mid at ±k·σ(next hour) from the oracle's HourFeed.
+// Runnable dry run: npm run mm-quote -- <pool> [k] [mid]   (scripts/mm-quote.ts)
+import { PublicKey } from "@solana/web3.js";
+import { connection, fetchFeed, fetchHour, TIERS } from "./lib/oracle";
+import { hourSigma, quote } from "./lib/mm";
+
+const K = 2.0;               // ±2σ. Backtest: tighter quotes gain more over a fixed spread of the same width but
+                             // lose more overall; the edge fades by ±3σ and shrinks with your cost per fill (see /amm)
+const SIZE = 1_000;          // units per side
+
+async function requote(pool: PublicKey, mid: number) {
+  const conn = connection();
+  const [hour, feed] = await Promise.all([fetchHour(pool, conn), fetchFeed(pool, conn)]);
+  const now = Math.floor(Date.now() / 1000);
+  if (!feed || now - feed.updatedAt > 3 * 3600 || TIERS[feed.tier] === "D") return cancelAll(pool); // no fresh risk tier, or phantom/honeypot
+  // market-corrected EWMA (own vol + BTC + SOL); null if the feed is > 2 h old
+  const sigmaBps = hourSigma(hour, now, "mc_ewma");
+  if (sigmaBps === null) return cancelAll(pool);                       // no fresh forecast: don't quote blind
+  const { bid, ask, halfSpreadBps } = quote(mid, sigmaBps, K, /*min*/ 10, /*max*/ 2_500); // mid in your venue's quote currency
+  await placeOrders(pool, { bid, ask, size: SIZE });                   // your venue's SDK (Phoenix, OpenBook, a CEX)
+  console.log(\`±\${halfSpreadBps} bp around \${mid}: \${bid} / \${ask}\`);
+}
+
+// The HourFeed is written hourly while at least one subscription is active (subscribe once, read for free):
+// re-quote every hour, and whenever the mid moves by more than the half-spread.
+declare function placeOrders(pool: PublicKey, o: { bid: number; ask: number; size: number }): Promise<void>;
+declare function cancelAll(pool: PublicKey): Promise<void>;
+`;

@@ -37,91 +37,76 @@ export function ModelPanel() {
 
   return (
     <>
-      <h2 className="mt">Market-corrected EWMA: next hour, with BTC and SOL</h2>
+      <h2 className="mt">Market-corrected EWMA vs realised volatility (next hour)</h2>
       <p className="lead">
-        The feed&apos;s EWMA, multiplied by a correction fitted on {m.n_pools} pools: the token&apos;s {m.coefficients.N === 1 ? "last hour's squared return" : `last ${m.coefficients.N} hourly squared returns`}{" "}
-        and 24 h mean relative to its EWMA, the EWMA&apos;s distance from its 7-day mean, the share of flat hours in
-        the last day, and BTC&apos;s and SOL&apos;s hourly realised variance relative to their own 7-day level (CoinGecko hourly OHLC).
-        One coefficient set for every pool, fitted by minimising QLIKE. Both next-hour numbers, EWMA and market-corrected EWMA, go
-        onchain in one <code>publish_hour</code> call while at least one subscription is active.
+        The feed&apos;s EWMA × a correction from the token&apos;s own last hours and BTC&apos;s and SOL&apos;s volatility against their
+        weekly level. The chart sorts {ho.n_obs.toLocaleString("en-US")} hold-out pool-hours ({ho.n_pools} pools) into ten bins
+        by forecast σ and plots the σ that was then realised: on the dashed line, forecast = reality.
       </p>
-      <p className="muted small">hold-out · {ho.n_pools} pools · {ho.n_obs.toLocaleString("en-US")} pool-hours · {h.period.map((s) => s.slice(0, 10)).join(" → ")} (whole panel)</p>
-      <div className="grid g4">
+      <div className="panel">
+        <div className="chart" style={{ height: 300 }}>
+          <ResponsiveContainer>
+            <ComposedChart data={curve}>
+              <CartesianGrid stroke="#232d3b" />
+              <XAxis type="number" dataKey="f" domain={[0, "auto"]} stroke="#8b98a9" fontSize={11} tickFormatter={(v) => v.toFixed(1)} label={{ value: "forecast σ next hour, %", position: "insideBottom", offset: -2, fill: "#8b98a9", fontSize: 11 }} height={36} />
+              <YAxis type="number" stroke="#8b98a9" fontSize={11} width={40} domain={[0, "auto"]} label={{ value: "realised σ, %", angle: -90, position: "insideLeft", fill: "#8b98a9", fontSize: 11 }} />
+              <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} formatter={(v) => `${Number(v).toFixed(2)}%`} labelFormatter={(v) => `forecast ${Number(v).toFixed(2)}%`} />
+              <Legend wrapperStyle={{ fontSize: 12 }} verticalAlign="top" />
+              <Line data={[{ f: 0, d: 0 }, { f: maxv, d: maxv }]} dataKey="d" stroke="#8b98a9" strokeDasharray="4 4" dot={false} name="forecast = realised" isAnimationActive={false} />
+              <Line dataKey="r" stroke="#5ec8a0" strokeWidth={2} dot={{ r: 3, fill: "#5ec8a0" }} name="market-corrected EWMA" isAnimationActive={false} />
+              <Line data={curve.map((p) => ({ f: p.fe, re: p.re }))} dataKey="re" stroke="#8b98a9" strokeWidth={1} dot={{ r: 2, fill: "#8b98a9" }} name="EWMA" isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+      <div className="grid g3 mt">
         <div className="panel stat"><div className={`v ${wins ? "good" : "amber"}`}>{pct(vsEwma.pools_better, 0)}</div>
-          <div className="l">pools where MC-EWMA has the lower loss than EWMA (sign test p {pv(vsEwma.sign_p_holm ?? vsEwma.sign_p)}, Holm)</div></div>
-        <div className="panel stat"><div className={`v ${vsEwma.t < 0 ? "good" : "amber"}`}>{fixed(vsEwma.t, 2)}</div>
-          <div className="l">DM t vs EWMA on the cross-pool mean loss, &lt; 0 = MC-EWMA better (p Holm {pv(vsEwma.p_holm)})</div></div>
+          <div className="l">of pools where it forecast the next hour better than EWMA (QLIKE loss)</div></div>
         <div className="panel stat"><div className={`v ${Math.abs(Math.log(mc.median_pool_bias)) < 0.2 ? "good" : "amber"}`}>{fixed(mc.median_pool_bias, 2)}</div>
-          <div className="l">realised ÷ forecast variance, median pool (EWMA {fixed(ew.median_pool_bias, 2)}; 1 = unbiased)</div></div>
+          <div className="l">realised ÷ forecast variance in the median pool (EWMA {fixed(ew.median_pool_bias, 2)}; 1 = spot on)</div></div>
         <div className="panel stat"><div className={`v ${Math.abs(Math.log(mc.bias_ratio)) < 0.1 ? "good" : "amber"}`}>{fixed(mc.bias_ratio, 2)}</div>
-          <div className="l">realised ÷ forecast variance, all pools summed (EWMA {fixed(ew.bias_ratio, 2)}): &gt; 1 = too low in the wildest pools</div></div>
-        <div className="panel stat"><div className="v">{pct(vsOwn.pools_better, 0)}</div>
-          <div className="l">pools where MC-EWMA beats the own-only version (no BTC/SOL, {m.protocol.picked_N.own_corr} lags vs {m.protocol.picked_N.mc_ewma}; DM t {fixed(vsOwn.t, 2)})</div></div>
+          <div className="l">the same, all pools summed (EWMA {fixed(ew.bias_ratio, 2)}): too low in the wildest pools</div></div>
       </div>
-      <div className="grid g2 mt">
-        <div className="panel">
-          <h3>Calibration, hold-out: forecast σ deciles vs realised σ (1 h, %)</h3>
-          <div className="chart" style={{ height: 280 }}>
-            <ResponsiveContainer>
-              <ComposedChart data={curve}>
-                <CartesianGrid stroke="#232d3b" />
-                <XAxis type="number" dataKey="f" domain={[0, "auto"]} stroke="#8b98a9" fontSize={11} tickFormatter={(v) => v.toFixed(1)} />
-                <YAxis type="number" stroke="#8b98a9" fontSize={11} width={40} domain={[0, "auto"]} />
-                <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} formatter={(v) => `${Number(v).toFixed(2)}%`} labelFormatter={(v) => `forecast ${Number(v).toFixed(2)}%`} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Line data={[{ f: 0, d: 0 }, { f: maxv, d: maxv }]} dataKey="d" stroke="#8b98a9" strokeDasharray="4 4" dot={false} name="perfect" isAnimationActive={false} />
-                <Line dataKey="r" stroke="#5ec8a0" strokeWidth={2} dot={{ r: 3, fill: "#5ec8a0" }} name="MC-EWMA" isAnimationActive={false} />
-                <Line data={curve.map((p) => ({ f: p.fe, re: p.re }))} dataKey="re" stroke="#8b98a9" strokeWidth={1} dot={{ r: 2, fill: "#8b98a9" }} name="EWMA" isAnimationActive={false} />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+      <p className="muted small mt">Caveats: the hour-by-hour test favours EWMA (DM t {fixed(vsEwma.t, 1)}); one coefficient set is fitted on
+        all pools, so the BTC/SOL terms are partly fitted on hours other pools score on; the hold-out was used during
+        development. Details below.</p>
+      <details className="panel mt">
+        <summary>Test details: scores, significance, limits</summary>
+        <div className="tablewrap mt">
+          <table>
+            <thead><tr><th>Forecast</th><th className="num">QLIKE</th><th className="num">beats EWMA</th><th className="num">DM t</th><th className="num">sign p</th></tr></thead>
+            <tbody>
+              {Object.entries(ho.models).map(([k, v]) => {
+                const d = ho.dm[k];
+                return (
+                  <tr key={k}>
+                    <td>{NAMES[k] ?? k}{k === "mc_ewma" ? " ★" : ""}</td>
+                    <td className="num">{fixed(v.qlike, 3)}</td>
+                    <td className="num">{k === "ewma" ? "–" : pct(v.pool_win_share_vs_ewma, 0)}</td>
+                    <td className="num">{d ? fixed(d.t, 2) : "–"}</td>
+                    <td className="num">{d ? pv(d.sign_p_holm ?? d.sign_p) : "–"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-        <div className="panel">
-          <h3>Hold-out scores (next hour)</h3>
-          <div className="tablewrap">
-            <table>
-              <thead><tr><th>Forecast</th><th className="num">QLIKE</th><th className="num">beats EWMA</th><th className="num">DM t</th><th className="num">sign p</th></tr></thead>
-              <tbody>
-                {Object.entries(ho.models).map(([k, v]) => {
-                  const d = ho.dm[k];
-                  return (
-                    <tr key={k}>
-                      <td>{NAMES[k] ?? k}{k === "mc_ewma" ? " ★" : ""}</td>
-                      <td className="num">{fixed(v.qlike, 3)}</td>
-                      <td className="num">{k === "ewma" ? "–" : pct(v.pool_win_share_vs_ewma, 0)}</td>
-                      <td className="num">{d ? fixed(d.t, 2) : "–"}</td>
-                      <td className="num">{d ? pv(d.sign_p_holm ?? d.sign_p) : "–"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted small">MC-EWMA = market-corrected EWMA (published). EWMA = the feed&apos;s λ 0.94 forecast. Own only: the same
-            correction without BTC/SOL. Naive cc: mean squared return of the last 24 h. QLIKE: mean over pools, lower is better.
-            DM t &lt; 0: MC-EWMA has the lower loss than that row; the sign test counts pools where it does.</p>
-        </div>
-      </div>
-      <div className="grid g2 mt">
-        <div className="note">
-          <b>What the market terms do.</b> With BTC and SOL both running at 2× their 7-day level, the correction multiplies the
-          token&apos;s next-hour variance by {fixed(mkt2x, 2)}×, on top of what its own returns say: a small effect. The bigger
-          terms are the token&apos;s own: the share of flat hours (in stale pools the EWMA decays toward zero between trades and
-          the next trade is a jump, so flat days raise the forecast) and the EWMA&apos;s distance from its 7-day mean.
-        </div>
-        <div className="note warn">
-          <b>Limits.</b> MC-EWMA {wins ? "beats" : "does not beat"} EWMA in {pct(vsEwma.pools_better, 0)} of pools, but the
-          hour-by-hour test (DM t {fixed(vsEwma.t, 1)}) favours EWMA: in most hold-out hours only a few long-history pools are in
-          their hold-out, so that test mostly describes them. Summed over pools MC-EWMA forecasts too little variance
-          ({fixed(mc.bias_ratio, 2)}×), mainly in the wildest pools (the fit caps rug-size hours). Each pool is split at 60% of its
-          own history but one coefficient set is fitted on all pools, so other pools&apos; design hours overlap this hold-out in
-          calendar time and the BTC/SOL terms are partly fitted on the hours they are scored on. The main feed&apos;s calibrated σ
-          stays the published risk number; the hour feed is a separate account. The hold-out was used during development
-          ({m.protocol.forms_tried_on_holdout.length - 1} forms, about 30 fits, the fitting cap among them):{" "}
-          {m.protocol.forms_tried_on_holdout.slice(0, -1).join("; ")}. {m.protocol.variants_tried} lag-length variants were
-          chosen on the design period only.
-        </div>
-      </div>
+        <p className="muted small">MC-EWMA = market-corrected EWMA (published). Own only: the same correction without BTC/SOL
+          ({m.protocol.picked_N.own_corr} lags vs {m.protocol.picked_N.mc_ewma}). Naive cc: mean squared return of the last 24 h.
+          QLIKE: mean over pools, lower is better. DM t &lt; 0: MC-EWMA has the lower loss than that row (hour-by-hour,
+          cross-pool mean); sign p: pools where it does, Holm-adjusted. Hold-out {h.period.map((x) => x.slice(0, 10)).join(" → ")} (whole panel).</p>
+        <p className="muted small"><b>BTC and SOL.</b> Both at 2× their 7-day level raise the token&apos;s forecast variance by
+          {" "}{fixed(mkt2x, 2)}×: a small effect ({pct(vsOwn.pools_better, 0)} of pools better than own-only). The bigger terms are
+          the token&apos;s own: the share of flat hours (stale pools jump on the next trade) and the EWMA&apos;s distance from its
+          7-day mean.</p>
+        <p className="muted small"><b>Limits.</b> The hour-by-hour test favours EWMA (DM t {fixed(vsEwma.t, 1)}): in most hold-out
+          hours only a few long-history pools are in their hold-out. Each pool is split at 60% of its own history but one
+          coefficient set is fitted on all pools, so design and hold-out hours of different pools overlap in calendar time
+          and the BTC/SOL terms are partly fitted on the hours they are scored on.
+          The hold-out was used during development ({m.protocol.forms_tried_on_holdout.length - 1} forms, about 30 fits):{" "}
+          {m.protocol.forms_tried_on_holdout.slice(0, -1).join("; ")}. The main feed&apos;s calibrated σ stays the published
+          risk number; the hour feed is a separate account.</p>
+      </details>
     </>
   );
 }

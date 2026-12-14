@@ -27,23 +27,23 @@ Track: **Trading & Financial Markets** ("are the numbers right, and is the risk 
   (`phantom_reserve`: reserve ≥ 90% of FDV, or > $1M reserve with < 50 trades a day) and puts them in tier D.
 - **Range-based estimators overstate DEX volatility 2.5–3×.** Parkinson and Garman-Klass use the hourly high/low; on
   AMM pools those extremes are set by single trades (sandwiches, big swaps that revert). Out of sample their
-  variance is 2.5× and 3.0× the realised one (24 h). On a simulated random walk the same code is unbiased
+  variance is 2.6× and 3.1× the realised one (24 h). On a simulated random walk the same code is unbiased
   (`engine/tests`), so it is the data, not a bug. The feed uses EWMA on close-to-close returns.
-- **Tails are fat.** A Gaussian ±2.576σ band holds 97.7% of 24 h moves instead of 99%. The tail multiplier
-  k99 = 3.19σ is set on the design period and holds 98.7% out of sample; it, not a normal quantile, sizes the haircut.
+- **Tails are fat.** A Gaussian ±2.576σ band holds 97.8% of 24 h moves instead of 99%. The tail multiplier
+  k99 = 3.11σ is set on the design period and holds 98.6% out of sample; it, not a normal quantile, sizes the haircut.
 
-### Calibration (hold-out, 114 pools, per-pool 60/40 time split with an h-hour embargo)
+### Calibration (hold-out, 112 pools, per-pool 60/40 time split with an h-hour embargo)
 
 | Horizon | Model (picked on design) | ±1.96σ hit (95%) | ±k99σ hit (99%) | mean RV / mean F | pools where it beats naive | DM t vs naive (Holm p) |
 |---|---|---|---|---|---|---|
-| 1 h | EWMA λ=0.94 | 94.3% | 98.9% (k99=3.67) | 1.00 | 94% | −1.11 (0.55) |
-| 24 h | EWMA λ=0.99 | 95.3% | 98.7% (k99=3.19) | 0.90 | 84% | −2.15 (0.29) |
-| 7 d | EWMA λ=0.998 | 95.6% | 98.9% (k99=3.35) | 0.44 | 69% | −1.99 (0.37) |
+| 1 h | EWMA λ=0.94 | 94.2% | 99.0% (k99=3.69) | 1.00 | 95% | −1.10 (0.78) |
+| 24 h | EWMA λ=0.99 | 95.4% | 98.6% (k99=3.11) | 0.90 | 83% | −2.13 (0.30) |
+| 7 d | EWMA λ=0.998 | 95.8% | 99.0% (k99=3.30) | 0.43 | 68% | −1.62 (0.74) |
 
 Honest reading: band coverage is close to target at every horizon; the 1 h forecasts are unbiased on average and
 the 24 h ones slightly high (0.90). EWMA beats the naive close-to-close baseline in most pools, but after Holm adjustment over the 9 tests the
 pooled difference is **not significant at 5%**. The 7 d forecasts over-forecast on average (a few pools with extreme
-early volatility dominate the mean; the median ratio is 0.75). The panel holds pools that are still liquid today, so
+early volatility dominate the mean; the median ratio is 0.74). The panel holds pools that are still liquid today, so
 rug pulls are under-represented and k99 is probably optimistic for brand-new tokens. Full protocol on the
 Calibration page and in `engine/longtail/calibrate.py`.
 
@@ -66,20 +66,20 @@ accounts first).
 - **Protocol:** per-pool 60/40 time split as above; N (lags) chosen on the design period only (12 variants, criterion:
   the median pool's QLIKE gain over EWMA); refitted daily on all data for the live feed.
 
-| Hold-out, 114 pools, next hour | MC-EWMA | EWMA | own only |
+| Hold-out, 112 pools, next hour | MC-EWMA | EWMA | own only |
 |---|---|---|---|
-| pools where it beats EWMA (QLIKE) | **88%** (sign test p 2·10⁻¹⁶, Holm) | – | 94% |
-| mean QLIKE (equal weight per pool, lower = better) | −5.35 | −4.86 | −5.31 |
-| realised ÷ forecast variance, median pool (1 = unbiased) | 0.91 | 1.00 | 0.94 |
-| realised ÷ forecast variance, all pools summed | **1.23** | 0.98 | 1.36 |
-| 95% band hit rate | 95.8% | 94.3% | 95.8% |
+| pools where it beats EWMA (QLIKE) | **85%** (sign test p 10⁻¹³, Holm) | – | 89% |
+| mean QLIKE (equal weight per pool, lower = better) | −5.72 | −4.99 | −5.61 |
+| realised ÷ forecast variance, median pool (1 = unbiased) | 0.94 | 1.00 | 0.95 |
+| realised ÷ forecast variance, all pools summed | **1.50** | 0.99 | 1.51 |
+| 95% band hit rate | 95.8% | 94.2% | 95.8% |
 
-Honest reading: in most pools the market-corrected EWMA is the better next-hour forecast, and the BTC/SOL version beats
-the own-only one (63% of pools, sign p 0.013; DM t −6.0; note it has 1 lag against the own-only version's 3), but the
-market effect is small: BTC and SOL both at 2× their weekly level raise the token's forecast variance by about 1.1×.
-Three caveats. (1) The hour-by-hour DM test favours EWMA (t +7.6): in most hold-out hours only a few long-history
+Honest reading: in most pools the market-corrected EWMA is the better next-hour forecast. Against the same model
+without BTC/SOL it wins in 73% of pools (sign p 3·10⁻⁶, Holm; DM t −2.9), but on the previous day's data it was 60%
+and not significant, so treat it as modest; the market effect is small: BTC and SOL both at 2× their weekly level raise the token's forecast variance by about 1.09×.
+Three caveats. (1) The hour-by-hour DM test favours EWMA (t +9.1): in most hold-out hours only a few long-history
 pools are in their hold-out, so that test mostly describes them. (2) Summed over pools, MC-EWMA forecasts too little
-variance (1.23×), mainly in the wildest pools: the price of capping rug-size hours in the fit. (3) Each pool is split
+variance (1.50×), mainly in the wildest pools: the price of capping rug-size hours in the fit. (3) Each pool is split
 at 60% of its own history but one coefficient set is fitted on all pools, so other pools' design hours overlap this
 hold-out in calendar time and the BTC/SOL terms are partly fitted on hours they are scored on; a common calendar cut
 is the clean test. The main feed keeps its calibrated EWMA σ. The hold-out was also used during development (log-OLS,
@@ -152,15 +152,39 @@ passes the tier so the AMM can pull liquidity from tier-D pools. The AMM's PDA i
 returns ±808 ticks at σ24 = 4%, ±2408 at 12% (k = 2, spacing 8). Off-chain keepers sign a `vol_range` simulation
 with their subscribed key (`npm run amm-range -- <pool> 2 64 <tick>`) or use the signed API.
 
-Backtest (`engine/longtail/amm.py`, hold-out of 114 pools, re-centre every 24h, k = 2): vol-scaled ±2σ24 holds
-97.9% of hourly closes in range vs 97.6% for a static range with the same liquidity per dollar (+0.4 pp, t 4.4; 57% of pools) and
-97.3% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.2% (t 1.9). The
-+10% against a static range with the same *average* width is mostly the effect of varying the width at all (the
+Backtest (`engine/longtail/amm.py`, hold-out of 112 pools, re-centre every 24h, k = 2): vol-scaled ±2σ24 holds
+98.1% of hourly closes in range vs 97.5% for a static range with the same liquidity per dollar (+0.6 pp, t 5.7; 63% of pools) and
+97.3% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.4% (t 3.8). The
++11% against a static range with the same *average* width is mostly the effect of varying the width at all (the
 placebo gets much of it), so we don't claim it. Read it as risk control, not a yield booster; IL, gas and
 re-centring swaps are not modelled. k = 1.5, 2, 3 tried, all reported on the page. Coin by coin (the page charts
-every pool and lists the best and worst): at k = 2 vol-scaling keeps more closes in range for 65 of 114 coins
-(median +0.1 pp, from +4.2 pp for CLOUD to −1.6 pp for ORE); at k = 1.5 for 77 of 114 (median +0.4 pp). The fee
-edge is a coin flip per coin (54 of 114 at k = 2).
+every pool and lists the best and worst): at k = 2 vol-scaling keeps more closes in range for about 6 in 10 coins
+(median +0.3 pp, from +4.4 pp for GP to −2.2 pp for MU); at k = 1.5 for about 7 in 10 (median +0.5 pp). The fee
+edge is positive for about 6 in 10 coins at k = 2.
+
+### For market makers: vol-scaled quotes (`engine/longtail/mm.py`, also on `/amm`)
+
+Each hour a maker quotes one unit each side at ±k·σ(next hour) around the close; a side fills when the hour's high
+or low reaches it and is flattened at the next close, paying 10 bp. Hold-out of 112 pools (the same per-pool cut as
+the model; the market-corrected EWMA's coefficients come from the design period). Compared at the **same average
+spread** (a fixed spread equal to the mean of the vol-scaled one over the same hours):
+
+| ±kσ | market-corrected EWMA vs fixed, bp/hour | coins better | vs EWMA | 5%-worst day, median coin (MC vs fixed) |
+|---|---|---|---|---|
+| 1 | **+1.8** (t 4.2; gone above ~46 bp cost/fill) | 74% | +0.7 (t 3.9) | −739 vs −904 bp |
+| 2 | +0.4 (t 1.1) | 65% | +0.05 | −412 vs −443 bp |
+| 3 | 0.0 | 58% | +0.2 | −247 vs −258 bp |
+| 4 | −0.2 | 50% | 0.0 | −165 vs −122 bp |
+
+Honest reading: at a 10 bp cost, hourly quoting at ±1–4σ loses money on these pools with the forecast and with the
+same-width fixed spread alike (−7.6 vs −9.4 bp/hour at ±1σ): the forecast cuts what the maker loses to being picked
+off, most for tight quotes, fades by ±3σ, and shrinks with costs (vol-scaled quotes fill more often; at ±1σ the edge
+is gone above ~46 bp per fill). The real timing beats the same spreads in shuffled hours by +2.5 bp/hour at ±1σ
+(t 8.3). Tuned per coin on the design period (one fixed spread, or one k, per coin), every rule is close to
+break-even: fixed +0.25, market-corrected +0.50, EWMA +0.72 bp/hour (market-corrected better than tuned fixed in 45%
+of coins). Tuned fixed spreads are wide (median ±7.5%, 23% at the widest tried) and live on fills from single-trade
+spikes that revert, which hourly highs and lows over-count. Quoting code: `app/lib/mm.ts`; dry run with the live
+feed: `npm run mm-quote -- <pool> [k] [mid]`.
 
 What the gate covers: `vol_range` in a real transaction or CPI and the live API. The AMM must gate who can trigger
 its CPI (`example_amm` allows only its keeper, set by the upgrade authority), or callers could use its subscription. Solana accounts are public, so the
@@ -219,11 +243,11 @@ export COINGECKO_API_KEY=...                  # or ~/.config/coingecko/key.env
 uv run longtail run                           # ~700 API calls, ~5 min; `uv run longtail calibrate` reuses the cache
 uv run longtail quotes                        # 24h DEX/CEX bid/ask bands -> quotes.json (loop: app/scripts/quotes-loop.sh)
 uv run longtail latency --minutes 15          # CoinGecko vs Binance / Solana RPC lag -> latency.json
-uv run python -m pytest -q                    # 21 tests (estimators, no look-ahead, rules, AMM ranges, quote tapes, latency bounds, market-corrected EWMA)
+uv run python -m pytest -q                    # 24 tests (estimators, no look-ahead, rules, AMM ranges, market maker, quote tapes, latency bounds, market-corrected EWMA)
 
 # 2) app: UI + API (uses the devnet program by default)
 cd ../app && npm ci
-npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth, range math
+npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth, range and quote math
 npm run dev                                   # http://localhost:3000
 
 # 3) program (optional: it is already on devnet)
@@ -243,10 +267,10 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 ## Repository
 
 ```
-engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range backtest (amm.py),
+engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range and market-maker backtests (amm.py, mm.py),
           market-corrected EWMA for the next hour (mcewma.py, market.py), CLI
 program/  Anchor programs vol_oracle and example_amm (sample CPI integration) + LiteSVM tests
-app/      Next.js 16: pages (risk feed, pool, calibration, onchain, for AMMs, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range)
+app/      Next.js 16: pages (risk feed, pool, calibration, onchain, AMMs & market makers, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range, mm-quote)
 ```
 
 The TypeScript port of the estimators and risk rules (`app/lib/vol.ts`, `app/lib/risk.ts`) serves the live API; a

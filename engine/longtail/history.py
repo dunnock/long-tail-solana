@@ -38,9 +38,11 @@ def load(cg: CoinGecko, pool: str, max_pages: int = 8, refresh: bool = True) -> 
         df = to_frame(fetch_rows(cg, pool, max_pages))
         BARS_DIR.mkdir(parents=True, exist_ok=True)
         df.to_csv(path)
-    now_hour = pd.Timestamp(int(time.time()) // 3600 * 3600, unit="s", tz="UTC")
+    # bars known up to when they were fetched: a cached file is not evidence of flat hours after it was written
+    fetched = int(path.stat().st_mtime) if path.exists() else int(time.time())
+    now_hour = pd.Timestamp(min(int(time.time()), fetched) // 3600 * 3600, unit="s", tz="UTC")
     df = df[df.index < now_hour]
-    if len(df):  # carry the last close forward to the last closed hour (no trades = flat)
+    if len(df):  # carry the last close forward to the last closed hour before the fetch (no trades = flat)
         grid = pd.date_range(df.index[0], now_hour - pd.Timedelta(hours=1), freq="h")
         df = df.reindex(grid)
         df["c"] = df["c"].ffill()
