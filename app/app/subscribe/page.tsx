@@ -1,10 +1,11 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAMPORTS_PER_SOL, Transaction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { fetchConfig, subscribeIx, subPda, configPda, type ConfigAcc } from "@/lib/oracle";
 import { explorer, PROGRAM_ID } from "@/lib/config";
 import { useSubscription } from "@/components/useSubscription";
+import { asset, STATIC } from "@/lib/base";
 
 export default function Subscribe() {
   const { connection } = useConnection();
@@ -17,6 +18,8 @@ export default function Subscribe() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => { fetchConfig(connection).then(setCfg).catch(() => setCfg(null)); }, [connection]);
+  // "" while pre-rendering and hydrating, the real origin after: no hydration mismatch
+  const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
   const cost = cfg ? (cfg.pricePerDay * days) / LAMPORTS_PER_SOL : null;
 
   async function pay() {
@@ -91,11 +94,15 @@ export default function Subscribe() {
           <li><b>Subscribers:</b> live recompute for <i>any</i> Solana pool address over the API, from fresh CoinGecko data (pools outside the published universe included).</li>
         </ul>
         <h3 className="mt">API</h3>
-        <pre className="code">{`# public: the published record for a tracked pool
-curl ${typeof window !== "undefined" ? window.location.origin : ""}/api/vol/<pool>
+        <pre className="code">{STATIC ? `# this static site: the published record for a tracked pool, as a file
+curl ${origin}${asset("/api/vol/<pool>.json")}
+
+# subscribers' live recompute (any pool) runs on the server build (npm run start):
+#   POST /api/vol/<pool> with {"wallet","ts","signature"}, see app/scripts/api-client.ts` : `# public: the published record for a tracked pool
+curl ${origin}/api/vol/<pool>
 
 # subscribers: sign "Long Tail API\\npool:<pool>\\nts:<unix>" with your wallet (ed25519), then
-curl -X POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/vol/<pool> \\
+curl -X POST ${origin}/api/vol/<pool> \\
   -H 'content-type: application/json' \\
   -d '{"wallet":"<base58 pubkey>","ts":<unix>,"signature":"<base58 sig>"}'
 # 401 bad signature / stale ts · 402 no active Subscription PDA · 200 JSON with sigma, haircut, tier, flags`}</pre>

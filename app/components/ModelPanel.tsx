@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fixed, pct } from "@/lib/format";
+import { asset } from "@/lib/base";
 
 type M = { qlike: number; bias_ratio: number; median_pool_bias: number; hit95: number; pool_win_share_vs_ewma: number };
 type DM = { t: number; p: number; p_holm?: number; pools_better: number; sign_p: number; sign_p_holm?: number; mean_diff: number };
@@ -19,7 +20,7 @@ const NAMES: Record<string, string> = { mc_ewma: "MC-EWMA", ewma: "EWMA", own_co
 
 export function ModelPanel() {
   const [m, setM] = useState<ModelReport | null>(null);
-  useEffect(() => { fetch("/data/model.json").then((r) => (r.ok ? r.json() : null)).then(setM).catch(() => setM(null)); }, []);
+  useEffect(() => { fetch(asset("/data/model.json")).then((r) => (r.ok ? r.json() : null)).then(setM).catch(() => setM(null)); }, []);
   if (!m?.horizons?.["1h"]?.holdout?.models?.mc_ewma) return null;
   const h = m.horizons["1h"];
   const ho = h.holdout;

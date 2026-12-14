@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fixed, pct } from "@/lib/format";
 import { Sig } from "@/components/Sigma";
+import { asset } from "@/lib/base";
 
 type Cmp = { mean_gain_bps: number; median_gain_bps: number; t: number; pools_better: number; sign_p: number; breakeven_cost_bps?: number | null };
 type K = {
@@ -20,7 +21,7 @@ const sgn = (v: number, d = 1) => (v > 0 ? "+" : "") + fixed(v, d);
 
 export function useMm() {
   const [mm, setMm] = useState<MmReport | null>(null);
-  useEffect(() => { fetch("/data/mm.json").then((r) => (r.ok ? r.json() : null)).then(setMm).catch(() => setMm(null)); }, []);
+  useEffect(() => { fetch(asset("/data/mm.json")).then((r) => (r.ok ? r.json() : null)).then(setMm).catch(() => setMm(null)); }, []);
   return mm;
 }
 

@@ -13,7 +13,8 @@
     "api-client": "tsx scripts/api-client.ts",
     "subscribe": "tsx scripts/subscribe.ts",
     "amm-range": "tsx scripts/amm-range.ts",
-    "mm-quote": "tsx scripts/mm-quote.ts"
+    "mm-quote": "tsx scripts/mm-quote.ts",
+    "build:pages": "bash scripts/build-pages.sh"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.2.2",

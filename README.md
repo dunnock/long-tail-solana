@@ -11,6 +11,9 @@ Long Tail computes these from **CoinGecko onchain data**, proves the numbers out
 **collateral haircut and a risk tier**, and **publishes them to a Solana program** that any other program can read.
 Access to the live API is a **SOL subscription held in a PDA**, so no bot custody and no payment matching.
 
+**Live site (static, GitHub Pages):** https://dunnock.github.io/long-tail-solana/: the published snapshot, charts,
+backtests and devnet wallet actions. The subscribers' live recompute API needs the server build (`npm run start`).
+
 Track: **Trading & Financial Markets** ("are the numbers right, and is the risk handled?").
 
 | | |
@@ -261,6 +264,9 @@ uv run python -m pytest -q                    # 24 tests (estimators, no look-ah
 cd ../app && npm ci
 npm test                                      # Borsh codec vs Anchor coder, TS port vs Python (1e-9), auth, range and quote math
 npm run dev                                   # http://localhost:3000
+# static site (GitHub Pages; .github/workflows/pages.yml runs this on every push to main): out/, no API
+# route, published records as files at /api/vol/<pool>.json, no secrets needed
+NEXT_PUBLIC_BASE_PATH=/long-tail-solana npm run build:pages
 
 # 3) program (optional: it is already on devnet)
 cd ../program && anchor build && cargo test   # LiteSVM: subscribe, publish, quote, withdraw, vol_range gate, example_amm CPI, example_mm

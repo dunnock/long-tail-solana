@@ -10,6 +10,7 @@ import { SpreadChart, useMm, type MmPt } from "@/components/MmPanel";
 import { RUST_MM } from "@/lib/amm-samples";
 import { fixed } from "@/lib/format";
 import AmmByCoin, { type AmmPoolRow } from "@/components/AmmByCoin";
+import { asset } from "@/lib/base";
 
 type Filter = "real" | "lendable" | "flagged" | "all";
 type Value = {
@@ -35,11 +36,11 @@ export default function Home() {
   const mm = useMm();
 
   useEffect(() => {
-    fetch("/data/snapshot.json").then((r) => r.json()).then(setSnap);
+    fetch(asset("/data/snapshot.json")).then((r) => r.json()).then(setSnap);
     // market-maker example: one fixed day (a static file, not regenerated with the feed)
-    fetch("/example/mm-day.json").then((r) => (r.ok ? r.json() : null)).then((d) => d && setDemo(d)).catch(() => setDemo(null));
-    fetch("/data/calibration.json").then((r) => r.json()).then(setCalib);
-    const get = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    fetch(asset("/example/mm-day.json")).then((r) => (r.ok ? r.json() : null)).then((d) => d && setDemo(d)).catch(() => setDemo(null));
+    fetch(asset("/data/calibration.json")).then((r) => r.json()).then(setCalib);
+    const get = (u: string) => fetch(asset(u)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => {
       setAmmPools(a?.by_k?.["2.0"]?.pools ?? null);
       setValue({

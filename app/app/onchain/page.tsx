@@ -8,6 +8,7 @@ import { explorer, PROGRAM_ID } from "@/lib/config";
 import { ago, usd } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
 import { Tier } from "@/components/Flags";
+import { asset, STATIC } from "@/lib/base";
 
 export default function Onchain() {
   const { connection } = useConnection();
@@ -21,7 +22,7 @@ export default function Onchain() {
   useEffect(() => {
     fetchAllFeeds(connection).then((f) => { setFeeds(f.sort((a, b) => a.tier - b.tier || b.reserveUsd - a.reserveUsd)); if (f[0]) setPool(f[0].pool); }).catch(() => setFeeds([]));
     fetchConfig(connection).then(setCfg).catch(() => null);
-    fetch("/data/snapshot.json").then((r) => r.json()).then((s: Snapshot) => setNames(Object.fromEntries(s.pools.map((p) => [p.pool, p.symbol]))));
+    fetch(asset("/data/snapshot.json")).then((r) => r.json()).then((s: Snapshot) => setNames(Object.fromEntries(s.pools.map((p) => [p.pool, p.symbol]))));
   }, [connection]);
 
   const newest = useMemo(() => (feeds?.length ? Math.max(...feeds.map((f) => f.updatedAt)) : null), [feeds]);
@@ -83,7 +84,7 @@ export default function Onchain() {
             {(feeds ?? []).map((f) => (
               <tr key={f.pool}>
                 <td><Tier t={TIERS[f.tier]} /></td>
-                <td><Link href={`/pool/${f.pool}`}>{names[f.pool] ?? f.pool.slice(0, 8)}</Link></td>
+                <td>{STATIC && !names[f.pool] ? <span className="muted">{f.pool.slice(0, 8)}</span> : <Link href={`/pool/${f.pool}`}>{names[f.pool] ?? f.pool.slice(0, 8)}</Link>}</td>
                 <td className="num">{f.sigma1hBps} bp</td><td className="num">{f.sigma24hBps} bp</td><td className="num">{f.sigma7dBps} bp</td>
                 <td className="num">{(f.haircutBps / 100).toFixed(1)}%</td><td className="num">{usd(f.reserveUsd)}</td>
                 <td className="num mono">{f.flags.toString(2).padStart(10, "0")}</td>

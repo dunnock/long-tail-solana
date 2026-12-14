@@ -13,6 +13,7 @@ import { fixed, pct } from "@/lib/format";
 import type { Quotes, Snapshot } from "@/lib/types";
 import { px } from "@/components/QuoteBands";
 import AmmByCoin, { type AmmPoolRow } from "@/components/AmmByCoin";
+import { asset } from "@/lib/base";
 
 type Pt = { t: number; price: number; sigma24_forecast: number | null; sigma1_ewma?: number | null; sigma1_mc_ewma?: number | null };
 type Detail = { pool: string; symbol: string; series: Pt[] };
@@ -56,19 +57,19 @@ export default function AmmPage() {
   const [lat, setLat] = useState<Latency | null>(null);
 
   useEffect(() => {
-    fetch("/data/snapshot.json").then((r) => r.json()).then((s: Snapshot) => {
+    fetch(asset("/data/snapshot.json")).then((r) => r.json()).then((s: Snapshot) => {
       setSnap(s);
       const first = candidates(s)[0];
       if (first) setPool(first.pool);
     });
-    fetch("/data/amm.json").then((r) => r.json()).then(setAmm).catch(() => setAmm(null));
-    fetch("/data/quotes.json").then((r) => (r.ok ? r.json() : null)).then(setQuotes).catch(() => setQuotes(null));
-    fetch("/data/latency.json").then((r) => (r.ok ? r.json() : null)).then(setLat).catch(() => setLat(null));
+    fetch(asset("/data/amm.json")).then((r) => r.json()).then(setAmm).catch(() => setAmm(null));
+    fetch(asset("/data/quotes.json")).then((r) => (r.ok ? r.json() : null)).then(setQuotes).catch(() => setQuotes(null));
+    fetch(asset("/data/latency.json")).then((r) => (r.ok ? r.json() : null)).then(setLat).catch(() => setLat(null));
   }, []);
   useEffect(() => {
     if (!pool) return;
     let cancelled = false;
-    fetch(`/data/pools/${pool}.json`).then((r) => r.json()).then((d) => { if (!cancelled) setDetail(d); });
+    fetch(asset(`/data/pools/${pool}.json`)).then((r) => r.json()).then((d) => { if (!cancelled) setDetail(d); });
     return () => { cancelled = true; };
   }, [pool]);
 
