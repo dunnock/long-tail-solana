@@ -30,7 +30,7 @@ export function rows(pools: AmmPoolRow[]): Row[] {
 }
 
 /** Per-coin benefit of the vol-scaled range over a static range with the same liquidity per dollar. */
-export default function AmmByCoin({ pools, k }: { pools: AmmPoolRow[]; k: number }) {
+export default function AmmByCoin({ pools, k, holdout = "same hold-out as the table above" }: { pools: AmmPoolRow[]; k: number; holdout?: string }) {
   const [metric, setMetric] = useState<Metric>("dIn");
   const [all, setAll] = useState(false);
   const data = useMemo(() => rows(pools).sort((a, b) => b[metric] - a[metric]), [pools, metric]);
@@ -68,7 +68,7 @@ export default function AmmByCoin({ pools, k }: { pools: AmmPoolRow[]; k: number
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <p className="muted small">One bar per coin (one real pool each), sorted; tap a bar for the coin. k = {k}, same hold-out as the table above.</p>
+      <p className="muted small">One bar per coin (one real pool each), sorted; tap a bar for the coin. k = {k}, {holdout}.</p>
       <div className="tablewrap">
         <table>
           <thead><tr><th>Coin</th><th className="num">in range</th><th className="num">Δ pp</th><th className="num">fees/$</th></tr></thead>

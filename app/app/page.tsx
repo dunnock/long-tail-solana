@@ -9,6 +9,7 @@ import Link from "next/link";
 import { SpreadChart, useMm, type MmPt } from "@/components/MmPanel";
 import { RUST_MM } from "@/lib/amm-samples";
 import { fixed } from "@/lib/format";
+import AmmByCoin, { type AmmPoolRow } from "@/components/AmmByCoin";
 
 type Filter = "real" | "lendable" | "flagged" | "all";
 type Value = {
@@ -30,6 +31,7 @@ export default function Home() {
   const [value, setValue] = useState<Value | null>(null);
   const [demo, setDemo] = useState<{ symbol: string; day: string; series: MmPt[] } | null>(null);
   const [k, setK] = useState(1);
+  const [ammPools, setAmmPools] = useState<AmmPoolRow[] | null>(null);
   const mm = useMm();
 
   useEffect(() => {
@@ -38,12 +40,15 @@ export default function Home() {
     fetch("/example/mm-day.json").then((r) => (r.ok ? r.json() : null)).then((d) => d && setDemo(d)).catch(() => setDemo(null));
     fetch("/data/calibration.json").then((r) => r.json()).then(setCalib);
     const get = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => setValue({
+    Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => {
+      setAmmPools(a?.by_k?.["2.0"]?.pools ?? null);
+      setValue({
       model: m?.horizons?.["1h"]?.holdout?.dm?.ewma ? { better: m.horizons["1h"].holdout.dm.ewma.pools_better, n: m.n_pools } : null,
       amm: a?.by_k?.["2.0"]?.vs_static_eq ? { pp: a.by_k["2.0"].vs_static_eq.in_range_diff * 100, share: a.by_k["2.0"].vs_static_eq.pools_more_in_range, n: a.by_k["2.0"].n_pools } : null,
       mm: mm?.by_k?.["1.0"]?.vs?.["mc_ewma:fixed"] ? { bps: mm.by_k["1.0"].vs["mc_ewma:fixed"].mean_gain_bps, share: mm.by_k["1.0"].vs["mc_ewma:fixed"].pools_better,
         n: mm.n_pools, cost: mm.protocol.cost_bps_per_fill, be: mm.by_k["1.0"].vs["mc_ewma:fixed"].breakeven_cost_bps ?? null } : null,
-    }));
+      });
+    });
   }, []);
 
   const stats = useMemo(() => {
@@ -177,6 +182,19 @@ export default function Home() {
           )}
         </>
       )}
+
+      {ammPools?.length ? (
+        <>
+          <h2 className="mt">Coin by coin: AMM ranges</h2>
+          <p className="lead">
+            For each coin, a liquidity range re-centred daily at ±2σ (24h forecast) against a static range with the same
+            liquidity per dollar, on the hold-out hours: does the vol-scaled range keep the price in range more often?
+            Green bars: yes. <Link href="/amm">Method and the market-maker view →</Link>
+          </p>
+          <AmmByCoin pools={ammPools} k={2} holdout="each pool's last 40% of hours (hold-out)" />
+          <h2 className="mt">All pools</h2>
+        </>
+      ) : null}
 
       <div className="filters">
         {(["real", "lendable", "flagged", "all"] as Filter[]).map((f) => (
