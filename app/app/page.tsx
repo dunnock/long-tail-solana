@@ -28,18 +28,14 @@ export default function Home() {
   const [sort, setSort] = useState<SortKey>("reserve");
   const router = useRouter();
   const [value, setValue] = useState<Value | null>(null);
-  const [demo, setDemo] = useState<{ symbol: string; series: MmPt[] } | null>(null);
+  const [demo, setDemo] = useState<{ symbol: string; day: string; series: MmPt[] } | null>(null);
   const [k, setK] = useState(1);
   const mm = useMm();
 
   useEffect(() => {
-    fetch("/data/snapshot.json").then((r) => r.json()).then((s: Snapshot) => {
-      setSnap(s);
-      // market-maker demo: the largest real, lendable pool that has next-hour forecasts
-      const top = s.pools.filter((p) => p.tier !== "D" && !isPhantom(p) && p.sigma_1h_mc_ewma != null)
-        .sort((a, b) => b.risk.reserve_usd - a.risk.reserve_usd)[0];
-      if (top) fetch(`/data/pools/${top.pool}.json`).then((r) => r.json()).then((d) => setDemo({ symbol: d.symbol, series: d.series }));
-    });
+    fetch("/data/snapshot.json").then((r) => r.json()).then(setSnap);
+    // market-maker example: one fixed day (a static file, not regenerated with the feed)
+    fetch("/example/mm-day.json").then((r) => (r.ok ? r.json() : null)).then((d) => d && setDemo(d)).catch(() => setDemo(null));
     fetch("/data/calibration.json").then((r) => r.json()).then(setCalib);
     const get = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => setValue({
@@ -135,7 +131,11 @@ export default function Home() {
             {[1, 2].map((kk) => <button key={kk} className={k === kk ? "on" : ""} onClick={() => setK(kk)}>±{kk}σ</button>)}
           </div>
           <div className="grid g2">
-            <div className="panel"><SpreadChart series={demo.series} symbol={demo.symbol} k={k} /></div>
+            <div className="panel">
+              <SpreadChart series={demo.series} symbol={demo.symbol} k={k} hours={24}
+                title={`Example: ${demo.symbol} on Monday ${new Date(demo.day + "T00:00:00Z").toUTCString().slice(5, 16)} (UTC), quotes at ±${k}σ`}
+                note="This is one fixed example day, not live data and not updated." />
+            </div>
             <div className="panel">
               <h3>Quoting code (TypeScript)</h3>
               <pre className="code" style={{ maxHeight: 360, overflow: "auto" }}>{TS_MM}</pre>

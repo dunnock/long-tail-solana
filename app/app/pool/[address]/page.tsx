@@ -13,6 +13,7 @@ import { authMessage } from "@/lib/auth";
 import { Flags, Tier, TIER_TEXT } from "@/components/Flags";
 import { useSubscription } from "@/components/useSubscription";
 import { QuoteBands } from "@/components/QuoteBands";
+import { Sig } from "@/components/Sigma";
 
 const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
 
@@ -112,7 +113,7 @@ export default function PoolPage() {
                 </div>
               </div>
               <div className="panel">
-                <h3>σ 24h: forecast at t vs realised over the next 24h (%)</h3>
+                <h3><Sig>σ 24h: forecast at t vs realised over the next 24h (%)</Sig></h3>
                 <div className="chart">
                   <ResponsiveContainer>
                     <ComposedChart data={series}>
@@ -145,7 +146,7 @@ export default function PoolPage() {
               </div>
               {series.some((r) => r.sigma1_mc_ewma != null) && (
                 <div className="panel">
-                  <h3>Next hour: forecast σ vs the realised move, last 7 days (%)</h3>
+                  <h3><Sig>Next hour: forecast σ vs the realised move, last 7 days (%)</Sig></h3>
                   <div className="chart">
                     <ResponsiveContainer>
                       <ComposedChart data={series.slice(-169).map((r, i, a) => ({

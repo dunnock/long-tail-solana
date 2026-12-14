@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fixed, pct } from "@/lib/format";
+import { Sig } from "@/components/Sigma";
 
 type Cmp = { mean_gain_bps: number; median_gain_bps: number; t: number; pools_better: number; sign_p: number; breakeven_cost_bps?: number | null };
 type K = {
@@ -24,14 +25,14 @@ export function useMm() {
 }
 
 /** Last 7 days of one pool: price and the quotes a maker would post at ±k·σ1h (both forecasts) vs a fixed spread. */
-export function SpreadChart({ series, symbol, k }: { series: MmPt[]; symbol: string; k: number }) {
+export function SpreadChart({ series, symbol, k, hours = 168, title, note }: { series: MmPt[]; symbol: string; k: number; hours?: number; title?: string; note?: string }) {
   const rows = useMemo(() => {
     const clamp = (s: number) => Math.min(0.25, Math.max(5e-4, s)); // as the engine: 5 bp .. 25%
-    const win = series.slice(-169);
+    const win = series.slice(-(hours + 1));
     // the quote posted at the previous close is live during this hour; hours without both forecasts get no quote
     const live = win.slice(1).map((p, i) => ({ p, prev: win[i] }))
       .filter(({ p, prev }) => p.price && prev.price && prev.sigma1_mc_ewma && prev.sigma1_ewma);
-    if (live.length < 24) return null;
+    if (live.length < Math.min(24, hours)) return null;
     const fixedHalf = live.reduce((a, { prev }) => a + clamp(k * (prev.sigma1_mc_ewma as number)), 0) / live.length; // same average spread
     const byT = new Map(live.map((x) => [x.p.t, x.prev]));
     return {
@@ -44,16 +45,18 @@ export function SpreadChart({ series, symbol, k }: { series: MmPt[]; symbol: str
           fa: c * Math.exp(fixedHalf), fb: c * Math.exp(-fixedHalf) };
       }),
     };
-  }, [series, k]);
+  }, [series, k, hours]);
   if (!rows) return <p className="muted small">No next-hour forecasts for this pool yet.</p>;
   return (
     <>
-      <h3>{symbol}: quotes at ±{k}σ next hour, last 7 days</h3>
+      <h3><Sig>{title ?? `${symbol}: quotes at ±${k}σ next hour, last 7 days`}</Sig></h3>
       <div className="chart" style={{ height: 300 }}>
         <ResponsiveContainer>
           <ComposedChart data={rows.data}>
             <CartesianGrid stroke="#232d3b" />
-            <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} stroke="#8b98a9" fontSize={11} tickFormatter={(v) => new Date(v).toISOString().slice(5, 10)} />
+            <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} stroke="#8b98a9" fontSize={11}
+              ticks={hours <= 48 ? rows.data.filter((r) => (r.t / 3_600_000) % 6 === 0).map((r) => r.t) : undefined}
+              tickFormatter={(v) => hours <= 48 ? new Date(v).toISOString().slice(11, 16) : new Date(v).toISOString().slice(5, 10)} />
             <YAxis scale="log" domain={["auto", "auto"]} stroke="#8b98a9" fontSize={11} width={56} tickFormatter={(v) => Number(v).toPrecision(3)} allowDataOverflow />
             <Tooltip contentStyle={{ background: "#121821", border: "1px solid #232d3b" }} labelFormatter={(v) => new Date(Number(v)).toISOString().slice(0, 13).replace("T", " ")} formatter={(v) => Number(v).toPrecision(5)} />
             <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -70,7 +73,7 @@ export function SpreadChart({ series, symbol, k }: { series: MmPt[]; symbol: str
       <p className="muted small">Each hour the maker posts bid and ask around the last close; a side fills when the hour&apos;s high or low
         reaches it (the chart shows closes only).
         The fixed spread (±{fixed(rows.fixedHalf * 100, 2)}%) has the same average width as the market-corrected one: the
-        difference is only <i>when</i> the quotes are wide.</p>
+        difference is only <i>when</i> the quotes are wide.{note ? ` ${note}` : ""}</p>
     </>
   );
 }
