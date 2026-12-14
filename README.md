@@ -183,12 +183,24 @@ is gone above ~46 bp per fill). The real timing beats the same spreads in shuffl
 (t 8.3). Tuned per coin on the design period (one fixed spread, or one k, per coin), every rule is close to
 break-even: fixed +0.25, market-corrected +0.50, EWMA +0.72 bp/hour (market-corrected better than tuned fixed in 45%
 of coins). Tuned fixed spreads are wide (median ±7.5%, 23% at the widest tried) and live on fills from single-trade
-spikes that revert, which hourly highs and lows over-count. Quoting code: `app/lib/mm.ts`; dry run with the live
-feed: `npm run mm-quote -- <pool> [k] [mid]`.
+spikes that revert, which hourly highs and lows over-count.
+
+On-chain: `program/programs/example_mm` is a compiled, tested Solana program that quotes this way. Its `requote(pool,
+mid)` reads the oracle's `HourFeed` (market-corrected σ) and `VolFeed` (tier) directly; Anchor checks they are owned by
+`vol_oracle` and sit at the pool's seeds. It sets bid = mid·e^(−s), ask = mid·e^(+s), s = clamp(k·σ, min, max)
+(prices × 10^18, fine enough for long-tail tokens), and stores them in a `QuoteBook` PDA. With a forecast older than
+2 h, a risk feed older than 3 h, or a tier-D pool it pulls the quotes (`active = false`, bid = ask = 0) instead of
+quoting blind. Only its keeper may requote; the upgrade authority sets the keeper and k (`set_config`). A live maker
+would post or cancel the two orders in the same instruction (a CPI to its order book) and read the mid from that
+venue. Both accounts are public reads (no CPI to the oracle); the hour feed is published while at least one
+subscription is active, so a maker should hold its own (`subscribe_for` its keeper or PDA) to keep its input live.
+The LiteSVM test checks ±1% at σ = 1%, ±3% at σ = 3%, pulled quotes for tier D and for a stale hour or risk feed,
+and refusals for strangers and another pool's feed. Off-chain bot with the same rule: `app/lib/mm.ts`, dry run with
+the live feed `npm run mm-quote -- <pool> [k] [mid]`.
 
 What the gate covers: `vol_range` in a real transaction or CPI and the live API. The AMM must gate who can trigger
 its CPI (`example_amm` allows only its keeper, set by the upgrade authority), or callers could use its subscription. Solana accounts are public, so the
-raw hourly `VolFeed` values are readable by anyone, and a simulation without signature checks can name any signer.
+raw `VolFeed` and `HourFeed` values are readable by anyone, and a simulation without signature checks can name any signer.
 
 Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the
 consumer rejects stale data, and every number can be recomputed from CoinGecko data with this repo.
@@ -251,7 +263,7 @@ npm test                                      # Borsh codec vs Anchor coder, TS 
 npm run dev                                   # http://localhost:3000
 
 # 3) program (optional: it is already on devnet)
-cd ../program && anchor build && cargo test   # LiteSVM: subscribe, publish, quote, withdraw, vol_range gate, example_amm CPI
+cd ../program && anchor build && cargo test   # LiteSVM: subscribe, publish, quote, withdraw, vol_range gate, example_amm CPI, example_mm
 solana program deploy target/deploy/vol_oracle.so --program-id target/deploy/vol_oracle-keypair.json
 cd ../app && npm run init-oracle              # creates the Config PDA (AUTHORITY_KEYPAIR, PUBLISHER)
 npm run publish-feeds                         # writes the top real pools (+3 phantom examples) to VolFeed PDAs
@@ -269,7 +281,7 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 ```
 engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range and market-maker backtests (amm.py, mm.py),
           market-corrected EWMA for the next hour (mcewma.py, market.py), CLI
-program/  Anchor programs vol_oracle and example_amm (sample CPI integration) + LiteSVM tests
+program/  Anchor programs vol_oracle, example_amm (sample CPI integration), example_mm (on-chain market maker) + LiteSVM tests
 app/      Next.js 16: pages (risk feed with the market-maker example, pool, performance, onchain, AMMs & market makers, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range, mm-quote)
 ```
 

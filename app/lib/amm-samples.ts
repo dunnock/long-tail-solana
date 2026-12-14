@@ -1,5 +1,5 @@
-// Code shown on /amm. The Rust sample is the core of program/programs/example_amm (compiled and
-// tested in program/programs/example_amm/tests); the TS samples use lib/oracle.ts and scripts/amm-range.ts.
+// Code shown on / and /amm. The Rust samples are the cores of program/programs/example_amm and example_mm
+// (compiled and tested with LiteSVM in their tests/ dirs); the TS samples use lib/oracle.ts and scripts/amm-range.ts.
 
 export const RUST_CPI = `// Cargo.toml
 // vol_oracle = { git = "<this repo>", features = ["cpi"] }
@@ -112,3 +112,46 @@ async function requote(pool: PublicKey, mid: number) {
 declare function placeOrders(pool: PublicKey, o: { bid: number; ask: number; size: number }): Promise<void>;
 declare function cancelAll(pool: PublicKey): Promise<void>;
 `;
+
+// Core of program/programs/example_mm (compiled and tested with LiteSVM in program/programs/example_mm/tests).
+export const RUST_MM = `// Solana program: a market maker that quotes at ±k·σ(next hour) read on-chain from Long Tail.
+use anchor_lang::prelude::*;
+use vol_oracle::{HourFeed, VolFeed, FEED_SEED, HOUR_SEED, MAX_FEED_AGE_SECS};
+
+pub fn requote(ctx: Context<Requote>, pool: Pubkey, mid_x1e18: u128) -> Result<()> {
+    let now = Clock::get()?.unix_timestamp;
+    let (hour, feed) = (&ctx.accounts.hour, &ctx.accounts.feed);
+    let b = &mut ctx.accounts.quotes;
+    let stale = now - hour.updated_at > MAX_HOUR_AGE_SECS          // 2 h: no blind quotes
+             || now - feed.updated_at > MAX_FEED_AGE_SECS;
+    if stale || feed.tier >= 3 {                                    // tier D: phantom / unsafe pool
+        (b.active, b.bid_x1e18, b.ask_x1e18) = (false, 0, 0);       // pull quotes (live: cancel orders)
+        return Ok(());
+    }
+    // market-corrected EWMA (own vol + BTC + SOL), in bp of price over the next hour
+    let sigma_bps = hour.mc_ewma_1h_bps;
+    // s = clamp(k·σ, min, max); bid = mid·e^(−s), ask = mid·e^(+s)
+    let q = quote(mid_x1e18, sigma_bps, &ctx.accounts.config.params)?;
+    (b.active, b.bid_x1e18, b.ask_x1e18) = (true, q.bid_x1e18, q.ask_x1e18);
+    b.oracle_updated_at = hour.updated_at;
+    // live: post both orders here (CPI to the order book) and read the mid from that venue
+    Ok(())
+}
+
+#[derive(Accounts)]
+#[instruction(pool: Pubkey)]
+pub struct Requote<'info> {
+    #[account(mut)]
+    pub keeper: Signer<'info>,
+    #[account(seeds = [b"mm-config"], bump = config.bump, has_one = keeper)]
+    pub config: Account<'info, MmConfig>,
+    // owned by vol_oracle and at the pool's seeds: Anchor checks both
+    #[account(seeds = [HOUR_SEED, pool.as_ref()], bump = hour.bump, seeds::program = vol_oracle::ID)]
+    pub hour: Account<'info, HourFeed>,
+    #[account(seeds = [FEED_SEED, pool.as_ref()], bump = feed.bump, seeds::program = vol_oracle::ID)]
+    pub feed: Account<'info, VolFeed>,
+    #[account(init_if_needed, payer = keeper, space = 8 + QuoteBook::INIT_SPACE,
+              seeds = [b"quotes", pool.as_ref()], bump)]
+    pub quotes: Account<'info, QuoteBook>,
+    pub system_program: Program<'info, System>,
+}`;

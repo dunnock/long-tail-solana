@@ -7,7 +7,7 @@ import { CRITICAL } from "@/lib/risk";
 import { Flags, Tier } from "@/components/Flags";
 import Link from "next/link";
 import { SpreadChart, useMm, type MmPt } from "@/components/MmPanel";
-import { TS_MM } from "@/lib/amm-samples";
+import { RUST_MM } from "@/lib/amm-samples";
 import { fixed } from "@/lib/format";
 
 type Filter = "real" | "lendable" | "flagged" | "all";
@@ -137,22 +137,44 @@ export default function Home() {
                 note="This is one fixed example day, not live data and not updated." />
             </div>
             <div className="panel">
-              <h3>Quoting code (TypeScript)</h3>
-              <pre className="code" style={{ maxHeight: 360, overflow: "auto" }}>{TS_MM}</pre>
-              <p className="muted small">Dry run against the live feed: <code>npm run mm-quote -- &lt;pool&gt; [k] [mid]</code> (prints the orders, places none).</p>
+              <h3>On-chain market maker (Solana program, Rust)</h3>
+              <pre className="code" style={{ maxHeight: 360, overflow: "auto" }}>{RUST_MM}</pre>
+              <p className="muted small">
+                <code>program/programs/example_mm</code>: reads the oracle&apos;s next-hour σ on-chain and stores bid and ask; it pulls
+                its quotes on a stale forecast or a tier-D pool (tested with LiteSVM). The same rule as an off-chain bot (TypeScript) is in the{" "}
+                <Link href="/amm#samples">samples →</Link>
+              </p>
             </div>
           </div>
-          {mm?.by_k?.[k.toFixed(1)]?.vs?.["mc_ewma:fixed"] && (() => {
-            const b = mm.by_k[k.toFixed(1)], v = b.vs["mc_ewma:fixed"];
-            return (
-              <p className="small mt">
-                Backtest at ±{k}σ on {mm.n_pools} pools: {v.mean_gain_bps > 0 ? "+" : ""}{fixed(v.mean_gain_bps, 1)} bp/hour per unit quoted against the
-                fixed spread ({pct(v.pools_better, 0)} of pools better), but both lose at a {mm.protocol.cost_bps_per_fill} bp cost per fill
-                ({fixed(b.mean_pnl_bps.mc_ewma, 1)} vs {fixed(b.mean_pnl_bps.fixed_mc_ewma, 1)} bp/hour).{" "}
+          {mm?.by_k && (
+            <div className="panel mt">
+              <h3>Backtest of this rule: {mm.n_pools} pools, hold-out, {mm.protocol.cost_bps_per_fill} bp cost per fill</h3>
+              <div className="tablewrap"><table style={{ fontSize: 13 }}>
+                <thead><tr><th>Quotes</th><th className="num">vs fixed</th><th className="num" style={{ whiteSpace: "normal" }}>pools<br />better</th><th className="num">P&amp;L</th></tr></thead>
+                <tbody>
+                  {mm.protocol.k_values.map((kk) => {
+                    const b = mm.by_k[kk.toFixed(1)], v = b?.vs?.["mc_ewma:fixed"];
+                    if (!v) return null;
+                    return (
+                      <tr key={kk} style={kk === k ? { background: "var(--panel2)" } : undefined}>
+                        <td>±{kk}σ</td>
+                        <td className={`num ${v.mean_gain_bps > 0 && v.t >= 2 ? "good" : ""}`}>{v.mean_gain_bps >= 0.05 ? "+" : ""}{fixed(v.mean_gain_bps, 1)}</td>
+                        <td className="num">{pct(v.pools_better, 0)}</td>
+                        <td className="num">{fixed(b.mean_pnl_bps.mc_ewma, 1)}<span className="muted"> / {fixed(b.mean_pnl_bps.fixed_mc_ewma, 1)}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table></div>
+              <p className="muted small">
+                All in bp per hour per unit quoted. &quot;vs fixed&quot;: gain over a constant spread with the same average width; t-stats by
+                row: {mm.protocol.k_values.map((kk) => fixed(mm.by_k[kk.toFixed(1)]?.vs?.["mc_ewma:fixed"]?.t, 1)).join(", ")} (green: t ≥ 2); &quot;P&amp;L&quot;:
+                vol-scaled / fixed. Vol-scaled quotes lose less to being
+                picked off, most at ±1σ, but at this cost both lose money: the gain cuts losses, it doesn&apos;t make the strategy profitable.{" "}
                 <Link href="/amm">Full market-maker backtest and caveats →</Link> · <Link href="/calibration">Forecast performance →</Link>
               </p>
-            );
-          })()}
+            </div>
+          )}
         </>
       )}
 

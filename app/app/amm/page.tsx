@@ -6,7 +6,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import Link from "next/link";
 import { decodeVolRange, volRangeIx, TIERS, type VolRange } from "@/lib/oracle";
 import { computeRange, rangeBounds } from "@/lib/range";
-import { RUST_CPI, TS_API, TS_KEEPER, TS_MM, TS_SUBSCRIBE } from "@/lib/amm-samples";
+import { RUST_CPI, RUST_MM, TS_API, TS_KEEPER, TS_MM, TS_SUBSCRIBE } from "@/lib/amm-samples";
 import { MmPanel } from "@/components/MmPanel";
 import { useSubscription } from "@/components/useSubscription";
 import { fixed, pct } from "@/lib/format";
@@ -22,7 +22,7 @@ type Amm = { protocol: { recenter_hours: number; period: string; variants_tried:
 
 const KS = [1.5, 2, 3];
 const MIN_W = 0.01, MAX_W = 0.5;
-const SAMPLES = { mm: ["TS market maker", TS_MM], rust: ["Rust: CPI from your AMM", RUST_CPI], sub: ["Subscribe your AMM's PDA", TS_SUBSCRIBE], keeper: ["TS keeper (onchain gate)", TS_KEEPER], api: ["TS keeper (signed API)", TS_API] } as const;
+const SAMPLES = { rmm: ["Rust: on-chain market maker", RUST_MM], mm: ["TS market maker (off-chain)", TS_MM], rust: ["Rust: CPI from your AMM", RUST_CPI], sub: ["Subscribe your AMM's PDA", TS_SUBSCRIBE], keeper: ["TS keeper (onchain gate)", TS_KEEPER], api: ["TS keeper (signed API)", TS_API] } as const;
 
 /** Re-centre every 24h on the close; dynamic half-width k*sigma24, static = same capital efficiency. */
 function bands(series: Pt[], k: number) {
@@ -51,7 +51,7 @@ export default function AmmPage() {
   const [pool, setPool] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   const [k, setK] = useState(2);
-  const [tab, setTab] = useState<keyof typeof SAMPLES>("mm");
+  const [tab, setTab] = useState<keyof typeof SAMPLES>("rmm");
   const [quotes, setQuotes] = useState<Quotes | null>(null);
   const [lat, setLat] = useState<Latency | null>(null);
 
@@ -216,7 +216,7 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
       </p>
       <MmPanel series={detail && detail.pool === pool ? detail.series : null} symbol={detail?.symbol ?? ""} />
 
-      <h2 className="mt">Sample code</h2>
+      <h2 className="mt" id="samples">Sample code</h2>
       <div className="filters">
         {(Object.keys(SAMPLES) as (keyof typeof SAMPLES)[]).map((key) => (
           <button key={key} className={tab === key ? "on" : ""} onClick={() => setTab(key)}>{SAMPLES[key][0]}</button>
