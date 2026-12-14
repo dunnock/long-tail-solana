@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /out/
+/.pages-aside.*/
 
 # production
 /build

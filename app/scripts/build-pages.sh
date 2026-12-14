@@ -7,12 +7,21 @@ cd "$(dirname "$0")/.."
 export NEXT_PUBLIC_STATIC=1
 unset COINGECKO_API_KEY COINGECKO_API_PLAN
 
-# the server-only route can't be exported: move it aside for this build
-API_TMP=$(mktemp -d)
-mv app/api "$API_TMP/api"
+# The server-only route can't be exported: set it aside (same tree, gitignored) for this build,
+# and swap in the pool page that pre-renders the published pools. Both are restored on exit.
+POOL_PAGE="app/pool/[address]/page.tsx"
+ASIDE=$(mktemp -d "$PWD/.pages-aside.XXXX")
 GEN=public/api
-restore() { rm -rf "$GEN"; mv "$API_TMP/api" app/api; rmdir "$API_TMP"; }
+restore() {
+  rm -rf "$GEN"
+  [ -d "$ASIDE/api" ] && mv "$ASIDE/api" app/api
+  [ -f "$ASIDE/page.tsx" ] && mv -f "$ASIDE/page.tsx" "$POOL_PAGE"
+  rmdir "$ASIDE"
+}
 trap restore EXIT
+mv app/api "$ASIDE/api"
+mv "$POOL_PAGE" "$ASIDE/page.tsx"
+cp scripts/pages/pool-page.tsx "$POOL_PAGE"
 
 # what GET /api/vol/<pool> returns on the server: the pool record without the series
 node -e '

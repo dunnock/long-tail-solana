@@ -24,7 +24,7 @@ export default function Header() {
         <Link href="/" className="brand"><span className="dot" />Long Tail</Link>
         <nav className="links">
           {LINKS.map(([href, label]) => (
-            <Link key={href} href={href} className={path === href ? "on" : ""}>{label}</Link>
+            <Link key={href} href={href} className={(path.replace(/\/$/, "") || "/") === href ? "on" : ""}>{label}</Link>
           ))}
         </nav>
         <WalletMultiButton />
