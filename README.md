@@ -45,7 +45,7 @@ the 24 h ones slightly high (0.90). EWMA beats the naive close-to-close baseline
 pooled difference is **not significant at 5%**. The 7 d forecasts over-forecast on average (a few pools with extreme
 early volatility dominate the mean; the median ratio is 0.74). The panel holds pools that are still liquid today, so
 rug pulls are under-represented and k99 is probably optimistic for brand-new tokens. Full protocol on the
-Calibration page and in `engine/longtail/calibrate.py`.
+Performance page (`/calibration`) and in `engine/longtail/calibrate.py`.
 
 ### Next hour: EWMA and the market-corrected EWMA (`engine/longtail/mcewma.py`)
 
@@ -270,7 +270,7 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range and market-maker backtests (amm.py, mm.py),
           market-corrected EWMA for the next hour (mcewma.py, market.py), CLI
 program/  Anchor programs vol_oracle and example_amm (sample CPI integration) + LiteSVM tests
-app/      Next.js 16: pages (risk feed, pool, calibration, onchain, AMMs & market makers, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range, mm-quote)
+app/      Next.js 16: pages (risk feed with the market-maker example, pool, performance, onchain, AMMs & market makers, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range, mm-quote)
 ```
 
 The TypeScript port of the estimators and risk rules (`app/lib/vol.ts`, `app/lib/risk.ts`) serves the live API; a

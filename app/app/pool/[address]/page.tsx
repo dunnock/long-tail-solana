@@ -141,7 +141,7 @@ export default function PoolPage() {
                 </div>
                 <p className="muted small">The correction uses the token&apos;s own recent hours and BTC&apos;s and SOL&apos;s hourly variance against their
                   7-day level. Both numbers go onchain in one <code>publish_hour</code> call (HourFeed, seeds [&quot;hour&quot;, pool]) while at
-                  least one subscription is active. How it was tested: <Link href="/calibration">Are the numbers right?</Link></p>
+                  least one subscription is active. How it was tested: <Link href="/calibration">Performance page →</Link></p>
               </div>
               {series.some((r) => r.sigma1_mc_ewma != null) && (
                 <div className="panel">

@@ -10,7 +10,7 @@ const WalletMultiButton = dynamic(
 
 const LINKS = [
   ["/", "Risk feed"],
-  ["/calibration", "Calibration"],
+  ["/calibration", "Performance"],
   ["/onchain", "Onchain"],
   ["/amm", "AMMs & MMs"],
   ["/subscribe", "Subscribe & API"],

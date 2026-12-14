@@ -5,6 +5,10 @@ import type { Snapshot, PoolRec } from "@/lib/types";
 import { pct, usd, ago } from "@/lib/format";
 import { CRITICAL } from "@/lib/risk";
 import { Flags, Tier } from "@/components/Flags";
+import Link from "next/link";
+import { SpreadChart, useMm, type MmPt } from "@/components/MmPanel";
+import { TS_MM } from "@/lib/amm-samples";
+import { fixed } from "@/lib/format";
 
 type Filter = "real" | "lendable" | "flagged" | "all";
 type Value = {
@@ -24,9 +28,18 @@ export default function Home() {
   const [sort, setSort] = useState<SortKey>("reserve");
   const router = useRouter();
   const [value, setValue] = useState<Value | null>(null);
+  const [demo, setDemo] = useState<{ symbol: string; series: MmPt[] } | null>(null);
+  const [k, setK] = useState(1);
+  const mm = useMm();
 
   useEffect(() => {
-    fetch("/data/snapshot.json").then((r) => r.json()).then(setSnap);
+    fetch("/data/snapshot.json").then((r) => r.json()).then((s: Snapshot) => {
+      setSnap(s);
+      // market-maker demo: the largest real, lendable pool that has next-hour forecasts
+      const top = s.pools.filter((p) => p.tier !== "D" && !isPhantom(p) && p.sigma_1h_mc_ewma != null)
+        .sort((a, b) => b.risk.reserve_usd - a.risk.reserve_usd)[0];
+      if (top) fetch(`/data/pools/${top.pool}.json`).then((r) => r.json()).then((d) => setDemo({ symbol: d.symbol, series: d.series }));
+    });
     fetch("/data/calibration.json").then((r) => r.json()).then(setCalib);
     const get = (u: string) => fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     Promise.all([get("/data/model.json"), get("/data/amm.json"), get("/data/mm.json")]).then(([m, a, mm]) => setValue({
@@ -79,7 +92,7 @@ export default function Home() {
         <div className="panel stat"><div className="v good">{stats?.lendable ?? "…"}</div><div className="l">pools in tiers A–C (acceptable as collateral with the haircut shown)</div></div>
         <div className="panel stat">
           <div className="v">{h24 ? pct(h24.holdout.models[pick].hit95, 1) : "…"}</div>
-          <div className="l">of 24h moves fell inside the ±1.96σ band out of sample (target 95%). <a href="/calibration">Calibration →</a></div>
+          <div className="l">of 24h moves fell inside the ±1.96σ band out of sample (target 95%). <Link href="/calibration">Performance →</Link></div>
         </div>
       </div>
 
@@ -88,24 +101,58 @@ export default function Home() {
           <h2 className="mt">What the forecast is worth (backtests on each pool&apos;s last 40% of hours)</h2>
           <div className="grid g3">
             {value.model && (
-              <a className="panel stat" href="/calibration">
+              <div className="panel stat">
                 <div className="v good">{pct(value.model.better, 0)}</div>
-                <div className="l">of {value.model.n} pools where the market-corrected EWMA (own vol + BTC + SOL) predicted the next hour&apos;s volatility better than the plain EWMA →</div>
-              </a>
+                <div className="l">of {value.model.n} pools where the market-corrected EWMA (own vol + BTC + SOL) predicted the next hour&apos;s volatility better than the plain EWMA</div>
+              </div>
             )}
             {value.amm && (
-              <a className="panel stat" href="/amm">
+              <div className="panel stat">
                 <div className="v good">+{value.amm.pp.toFixed(1)} pp</div>
-                <div className="l">AMM / LP: more of the hours with the price inside the range (±2σ, vol-scaled) than a fixed range with the same liquidity per dollar; {pct(value.amm.share, 0)} of {value.amm.n} pools →</div>
-              </a>
+                <div className="l">AMM / LP: more of the hours with the price inside the range (±2σ, vol-scaled) than a fixed range with the same liquidity per dollar; {pct(value.amm.share, 0)} of {value.amm.n} pools</div>
+              </div>
             )}
             {value.mm && (
-              <a className="panel stat" href="/amm">
+              <div className="panel stat">
                 <div className={`v ${value.mm.bps > 0 ? "good" : "amber"}`}>{value.mm.bps > 0 ? "+" : ""}{value.mm.bps.toFixed(1)} bp/hour</div>
-                <div className="l">Market maker quoting ±1σ around the price, vs a fixed spread of the same average width: P&amp;L per hour per unit quoted, better in {pct(value.mm.share, 0)} of {value.mm.n} pools. Both lose at a {value.mm.cost} bp cost per fill; the edge is gone above {value.mm.be ? `~${value.mm.be.toFixed(0)}` : "–"} bp →</div>
-              </a>
+                <div className="l">Market maker quoting ±1σ around the price, vs a fixed spread of the same average width: P&amp;L per hour per unit quoted, better in {pct(value.mm.share, 0)} of {value.mm.n} pools. Both lose at a {value.mm.cost} bp cost per fill; the edge is gone above {value.mm.be ? `~${value.mm.be.toFixed(0)}` : "–"} bp</div>
+              </div>
             )}
           </div>
+          <p className="small">How these were measured: <Link href="/calibration">forecast performance →</Link> · <Link href="/amm">AMM and market-maker backtests →</Link></p>
+        </>
+      )}
+
+      {demo && (
+        <>
+          <h2 className="mt">How a market maker uses it</h2>
+          <p className="lead">
+            Every hour the maker quotes bid and ask around the price at ±k·σ, where σ is the oracle&apos;s next-hour forecast.
+            Calm hours get tight quotes, wild hours wide ones. A fixed spread with the same average width is wide when it
+            doesn&apos;t need to be and tight when it gets picked off.
+          </p>
+          <div className="filters">
+            {[1, 2].map((kk) => <button key={kk} className={k === kk ? "on" : ""} onClick={() => setK(kk)}>±{kk}σ</button>)}
+          </div>
+          <div className="grid g2">
+            <div className="panel"><SpreadChart series={demo.series} symbol={demo.symbol} k={k} /></div>
+            <div className="panel">
+              <h3>Quoting code (TypeScript)</h3>
+              <pre className="code" style={{ maxHeight: 360, overflow: "auto" }}>{TS_MM}</pre>
+              <p className="muted small">Dry run against the live feed: <code>npm run mm-quote -- &lt;pool&gt; [k] [mid]</code> (prints the orders, places none).</p>
+            </div>
+          </div>
+          {mm?.by_k?.[k.toFixed(1)]?.vs?.["mc_ewma:fixed"] && (() => {
+            const b = mm.by_k[k.toFixed(1)], v = b.vs["mc_ewma:fixed"];
+            return (
+              <p className="small mt">
+                Backtest at ±{k}σ on {mm.n_pools} pools: {v.mean_gain_bps > 0 ? "+" : ""}{fixed(v.mean_gain_bps, 1)} bp/hour per unit quoted against the
+                fixed spread ({pct(v.pools_better, 0)} of pools better), but both lose at a {mm.protocol.cost_bps_per_fill} bp cost per fill
+                ({fixed(b.mean_pnl_bps.mc_ewma, 1)} vs {fixed(b.mean_pnl_bps.fixed_mc_ewma, 1)} bp/hour).{" "}
+                <Link href="/amm">Full market-maker backtest and caveats →</Link> · <Link href="/calibration">Forecast performance →</Link>
+              </p>
+            );
+          })()}
         </>
       )}
 

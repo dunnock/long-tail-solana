@@ -24,7 +24,7 @@ export function useMm() {
 }
 
 /** Last 7 days of one pool: price and the quotes a maker would post at ±k·σ1h (both forecasts) vs a fixed spread. */
-function SpreadChart({ series, symbol, k }: { series: MmPt[]; symbol: string; k: number }) {
+export function SpreadChart({ series, symbol, k }: { series: MmPt[]; symbol: string; k: number }) {
   const rows = useMemo(() => {
     const clamp = (s: number) => Math.min(0.25, Math.max(5e-4, s)); // as the engine: 5 bp .. 25%
     const win = series.slice(-169);

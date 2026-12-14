@@ -30,7 +30,7 @@ export default function Calibration() {
 
   return (
     <>
-      <h1>Are the numbers right?</h1>
+      <h1>Performance: are the forecasts right?</h1>
       <p className="lead">
         Every forecast uses only data available at the forecast hour. Each pool&apos;s history is split in time:
         the first 60% (design) picks the published model and the tail multiplier k99; the last 40% (hold-out) is
