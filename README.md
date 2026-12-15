@@ -1,76 +1,62 @@
 # Long Tail: less sting, more edge
 
-**Volatility-aware liquidity for long-tail Solana pools.** Long Tail publishes a next-hour volatility forecast for
-each pool it covers to a Solana program, so a market maker quotes by σ instead of one fixed spread: about **20% lower
-market-making cost** (19% vs a fixed spread of the same width in the 112-pool backtest, +1.8 bp/hour; 20% vs a
-tuned fixed spread on real Solana swaps). Room to quote tighter or charge lower fees, and win the flow.
-[How it works](#for-market-makers-vol-scaled-quotes)
+**Volatility-aware liquidity for long-tail Solana pools.**
 
-**Easy to use:** your program reads one account, the pool's feed PDA, and scales its quotes by σ. The open-source
-on-chain market maker [`example_mm`](program/programs/example_mm/src/lib.rs) shows the whole requote; bots read the
-same feed or the API. [Quick start](#quick-start)
+- **What:** a next-hour volatility forecast per pool, published to a Solana program.
+- **Why:** a maker quoting by σ instead of one fixed spread pays **about 20% less** to informed flow. Room to quote
+  tighter or charge lower fees. [How it works](#for-market-makers-vol-scaled-quotes)
+- **How:** your program reads one account, the pool's feed PDA. See the on-chain market maker
+  [`example_mm`](program/programs/example_mm/src/lib.rs). [Quick start](#quick-start)
+- **Also:** calibrated 1h/24h/7d volatility, real-liquidity checks, token risks, collateral haircut and risk tier for
+  lending and launchpads. All from **CoinGecko onchain data**.
 
-The same feed also gives lending markets, perps and launchpads what Pyth and Switchboard don't cover for long-tail
-tokens: calibrated 1h/24h/7d volatility, whether the liquidity is real, token risks (mint/freeze authority, holder
-concentration, honeypot, GeckoTerminal score), a collateral haircut and a risk tier. All from **CoinGecko onchain
-data**, tested out of sample; access to the live API is a **SOL subscription held in a PDA**.
-
-**Live site:** https://dunnock.github.io/long-tail-solana/ · **Demo (60 s):**
-[long-tail-60s.mp4](https://dunnock.github.io/long-tail-solana/demo/long-tail-60s.mp4) ([how it was made](demo/README.md)) ·
-**Track:** Trading & Financial Markets · Program on devnet: `HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt`
+**Live site:** https://dunnock.github.io/long-tail-solana/ ·
+**Demo (60 s):** [video](https://dunnock.github.io/long-tail-solana/demo/long-tail-60s.mp4) ·
+**Program (devnet):** `HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt` · **Track:** Trading & Financial Markets
 
 | | |
 |---|---|
-| ![Home: the maker benefit, demo video and headline numbers](docs/screenshots/1-home.png) | ![How a market maker uses it: example day, on-chain code, backtest](docs/screenshots/2-market-maker.png) |
+| ![Home: the maker benefit and headline numbers](docs/screenshots/1-home.png) | ![How a market maker uses it: example day, on-chain code, backtest](docs/screenshots/2-market-maker.png) |
 | ![Coin by coin: AMM ranges, hover card per coin](docs/screenshots/3-coin-by-coin.png) | ![Pool page: risk numbers, forecast vs realised, next hour](docs/screenshots/4-pool.png) |
 
 ## Quick start
 
-**Without installing anything:** open the [live site](https://dunnock.github.io/long-tail-solana/). It shows the
-published snapshot, the backtests and the devnet feeds; with a devnet wallet you can subscribe on *Subscribe & API*.
-The static site has no server, so the subscribers' live recompute API needs the local server below.
-
-**The app locally, on the published data** (no API key needed to browse; Node ≥ 20):
+- **No install:** open the [live site](https://dunnock.github.io/long-tail-solana/). Subscribe with a devnet wallet
+  on *Subscribe & API*.
+- **Locally** (Node ≥ 20; no key needed to browse):
 
 ```bash
 git clone https://github.com/dunnock/long-tail-solana long-tail && cd long-tail/app
-cp .env.example .env.local                    # optional: COINGECKO_API_KEY for the live API (POST /api/vol/<pool>)
+cp .env.example .env.local                    # optional: COINGECKO_API_KEY for the live API
 npm ci && npm run dev                         # http://localhost:3000
 ```
 
-**Read the live feed** (devnet; no key or wallet when you pass the mid price):
+- **Read the live feed** (devnet, no key or wallet):
 
 ```bash
 npm run mm-quote -- 2uF4Xh61rDwxnG9woyxsVQP7zuA6kLFpb3NvnRQeoiSd 1 0.0025   # PUMP, k = 1, mid 0.0025
 # market-corrected EWMA  ±1.19%  bid 0.00247043  ask 0.00252993
 ```
 
-The full pipeline (engine refresh, program build and deploy, publishing, subscribing from the CLI) is in
-[Run it end to end](#run-it-end-to-end).
+Full pipeline (engine, program deploy, publishing, CLI subscribe): [Run it end to end](#run-it-end-to-end).
 
 ## How Solana is used
 
-Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **devnet**:
+Program [`vol_oracle`](program/programs/vol_oracle/src/lib.rs) (Anchor 1.2) on devnet:
 `HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt`
 
 | Instruction | What it does |
 |---|---|
-| `initialize(price_per_day, publisher)` | creates the `Config` PDA (`["config"]`), which also holds subscription income; only the program's upgrade authority may call it (checked via the ProgramData account), so nobody can front-run it after deploy |
-| `subscribe(days)` | user pays `days × price` SOL into the Config PDA; `Subscription` PDA (`["sub", user]`) gets `expires_at` (extends an active one) |
-| `publish(pool, values)` | publisher writes a `VolFeed` PDA (`["feed", pool]`): σ 1h/24h/7d (bps), haircut, k99, tier, model, risk-flag bits, reserve, timestamp |
-| `publish_hour(pool, values)` | publisher writes an `HourFeed` PDA (`["hour", pool]`): next-hour σ by EWMA and by the market-corrected EWMA (bps, both > 0) in one call, plus the model's fit time. Published only while ≥ 1 subscription is active |
-| `quote(pool, collateral_value)` | reference consumer: refuses stale (> 3 h) or tier-D feeds, returns `value × (1 − haircut)` as return data |
-| `subscribe_for(beneficiary, days)` | same payment, for someone else's `Subscription` PDA, e.g. an AMM program's PDA |
-| `vol_range(pool, params)` | **subscribers only**: the signer must own a live `["sub", signer]` PDA; returns a liquidity range that scales with forecast σ (below) |
-| `withdraw(amount)`, `set_config` | authority only; withdraw keeps the Config rent-exempt |
+| `subscribe(days)`, `subscribe_for(who, days)` | pay `days × price` SOL; extends the `Subscription` PDA `["sub", user]` |
+| `publish(pool, …)` | publisher writes `VolFeed` `["feed", pool]`: σ 1h/24h/7d, haircut, tier, risk flags |
+| `publish_hour(pool, …)` | publisher writes `HourFeed` `["hour", pool]`: next-hour σ (while ≥ 1 subscription is active) |
+| `vol_range(pool, params)` | **subscribers only**: a liquidity range scaled by σ, for AMMs (CPI) |
+| `quote(pool, value)` | reference consumer: collateral value after the haircut; refuses stale or tier-D feeds |
+| `initialize`, `set_config`, `withdraw` | upgrade authority / admin only |
 
-- **Wallets**: the Next.js app uses Solana wallet-adapter (Phantom, Solflare, Backpack, … via Wallet Standard)
-  to subscribe and to sign API requests.
-- **Payments**: the subscription is a program instruction; anyone can verify it onchain.
-- **API auth**: the client signs `Long Tail API\npool:<pool>\nts:<unix>`; the server verifies the ed25519 signature
-  (valid 5 min, each signature accepted once, 20 requests/min per wallet) and reads the wallet's `Subscription`
-  PDA. 401 bad signature, 402 no active subscription, 429 replay or rate limit.
-- **Composability**: any program can take a `VolFeed` account as input (seeds `["feed", pool]`); see `/onchain`.
+- **Wallets:** wallet-adapter (Phantom, Solflare, Backpack, …) to subscribe and sign API requests.
+- **Payments:** on-chain; anyone can verify a subscription.
+- **API auth:** a signed message, checked against the wallet's `Subscription` PDA (401 / 402 / 429).
 
 ### For AMMs: vol-scaled liquidity ranges
 
@@ -286,8 +272,7 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 | [`engine/`](engine) | Python: CoinGecko client, volatility models, calibration, risk rules, AMM and market-maker backtests, CLI |
 | [`program/`](program) | Anchor: `vol_oracle`, `example_amm`, `example_mm`, LiteSVM tests |
 | [`app/`](app) | Next.js: site, live API (`/api/vol/[pool]`), scripts (publish, subscribe, api-client, amm-range, mm-quote) |
-| [`demo/`](demo) | the 60 s demo video: storyboard and renderer |
-| [`docs/`](docs) | screenshots, demo script |
+| [`docs/screenshots`](docs/screenshots) | screenshots |
 
 The live API runs a TypeScript port of the engine; a parity test checks it against Python.
 
