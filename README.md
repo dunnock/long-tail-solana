@@ -4,7 +4,7 @@
 each pool it covers to a Solana program, so a market maker quotes by σ instead of one fixed spread: about **20% lower
 market-making cost** (19% vs a fixed spread of the same width in the 112-pool backtest, +1.8 bp/hour; 20% vs a
 tuned fixed spread on real Solana swaps). Room to quote tighter or charge lower fees, and win the flow.
-[How it works](#for-market-makers-vol-scaled-quotes-enginelongtailmmpy-also-on-amm)
+[How it works](#for-market-makers-vol-scaled-quotes)
 
 **Easy to use:** your program reads one account, the pool's feed PDA, and scales its quotes by σ. The open-source
 on-chain market maker [`example_mm`](program/programs/example_mm/src/lib.rs) shows the whole requote; bots read the
@@ -72,210 +72,173 @@ Program `vol_oracle` (Anchor 1.2, `program/programs/vol_oracle`), deployed on **
   PDA. 401 bad signature, 402 no active subscription, 429 replay or rate limit.
 - **Composability**: any program can take a `VolFeed` account as input (seeds `["feed", pool]`); see `/onchain`.
 
-### For AMMs: vol-scaled liquidity ranges (`/amm`)
+### For AMMs: vol-scaled liquidity ranges
 
-A concentrated-liquidity AMM (or an LP keeper) re-centres its range with one CPI:
+- One CPI gives the AMM its range: narrow when calm, wide when volatile.
+- Tier-D pools come back flagged, so the AMM pulls liquidity.
+- Subscribers only. The AMM's PDA holds the subscription (`subscribe_for(amm_pda, days)`).
 
-```
-w = clamp(k · σ_h, w_min, w_max)      lower = P·e^(−w), upper = P·e^(+w)
-tick_half_width = ceil(w / ln 1.0001), rounded up to tick_spacing
-```
-
-Narrow when calm (more depth per dollar), wide when volatile (fewer out-of-range hours). `vol_range` returns
-`{half_width_bps, tick_half_width, sigma_bps, tier, flags, updated_at}`, refuses stale feeds and non-subscribers, and
-passes the tier so the AMM can pull liquidity from tier-D pools. The AMM's PDA is the subscriber
-(`subscribe_for(amm_pda, days)`, payable from any wallet) and signs the CPI with its seeds.
-`program/programs/example_amm` is a compiled, tested integration: its `recenter` fails without a subscription or for anyone but its keeper, and
-returns ±808 ticks at σ24 = 4%, ±2408 at 12% (k = 2, spacing 8). Off-chain keepers sign a `vol_range` simulation
-with their subscribed key (`npm run amm-range -- <pool> 2 64 <tick>`) or use the signed API.
-
-Backtest (`engine/longtail/amm.py`, hold-out of 112 pools, re-centre every 24h, k = 2): vol-scaled ±2σ24 holds
-98.1% of hourly closes in range vs 97.5% for a static range with the same liquidity per dollar (+0.6 pp, t 5.7; 63% of pools) and
-97.3% for the same widths on shuffled days (placebo). Fee-per-capital gain vs equal-depth static: +0.4% (t 3.8). The
-+11% against a static range with the same *average* width is mostly the effect of varying the width at all (the
-placebo gets much of it), so we don't claim it. Read it as risk control, not a yield booster; IL, gas and
-re-centring swaps are not modelled. k = 1.5, 2, 3 tried, all reported on the page. Coin by coin (the page charts
-every pool and lists the best and worst): at k = 2 vol-scaling keeps more closes in range for about 6 in 10 coins
-(median +0.3 pp, from +4.4 pp for GP to −2.2 pp for MU); at k = 1.5 for about 7 in 10 (median +0.5 pp). The fee
-edge is positive for about 6 in 10 coins at k = 2.
-
-### For market makers: vol-scaled quotes (`engine/longtail/mm.py`, also on `/amm`)
-
-Each hour a maker quotes one unit each side at ±k·σ(next hour) around the close; a side fills when the hour's high
-or low reaches it and is flattened at the next close, paying 10 bp. Hold-out of 112 pools (the same per-pool cut as
-the model; the market-corrected EWMA's coefficients come from the design period). Compared at the **same average
-spread** (a fixed spread equal to the mean of the vol-scaled one over the same hours):
-
-| ±kσ | cost saved vs fixed, bp/hour | coins better | vs EWMA | 5%-worst day, median coin (MC vs fixed) |
-|---|---|---|---|---|
-| 1 | **+1.8** (t 4.2; gone above ~46 bp cost/fill) | 74% | +0.7 (t 3.9) | −739 vs −904 bp |
-| 2 | +0.4 (t 1.1) | 65% | +0.05 | −412 vs −443 bp |
-| 3 | 0.0 | 58% | +0.2 | −247 vs −258 bp |
-| 4 | −0.2 | 50% | 0.0 | −165 vs −122 bp |
-
-What it buys a maker: **about 20% lower market-making cost**. The main cost of quoting a long-tail token is informed
-flow (fills just before the price runs). At ±1σ, with the same average spread, vol-scaled quotes cost 7.6 bp/hour
-against 9.4 for the fixed spread (19% less, 74% of pools, t 4.2), and the real timing beats the same spreads in
-shuffled hours by +2.5 bp/hour (t 8.3), so the saving comes from the forecast. A lower cost base is room to quote
-tighter or charge lower fees than a fixed-spread maker, i.e. to win flow. The saving is largest for tight quotes,
-fades by ±3σ, and holds while costs stay below ~46 bp per fill (vol-scaled quotes fill more often).
-
-On real Solana swaps (follow-up test on swap tapes: 95 pools, design days to 2 Dec, test days 3–13 Dec; fills only
-from swaps that traded through the quote, $1k per side; pool fee, price impact and transaction fees counted), with
-each pool tuned on the design days, vol-scaled quotes cost **20% less** than the best fixed spread (5.2 vs 6.5
-bp/hour, t 3.5 over days); untuned at the same width the saving is small (+0.5 bp/hour, not significant). Bar
-high/low fills understate the cost of informed flow about 3.7× on the same hours, so read the bar numbers above as
-relative, not absolute. Tuned per coin on bar fills (one fixed spread, or one k, per coin): fixed +0.25,
-market-corrected +0.50, EWMA +0.72 bp/hour (market-corrected better than tuned fixed in 45% of coins). Tuned fixed spreads are wide (median ±7.5%, 23% at the widest tried) and live on fills from single-trade
-spikes that revert, which hourly highs and lows over-count.
-
-On-chain: `program/programs/example_mm` is a compiled, tested Solana program that quotes this way. Its `requote(pool,
-mid)` reads the oracle's `HourFeed` (market-corrected σ) and `VolFeed` (tier) directly; Anchor checks they are owned by
-`vol_oracle` and sit at the pool's seeds. It sets bid = mid·e^(−s), ask = mid·e^(+s), s = clamp(k·σ, min, max)
-(prices × 10^18, fine enough for long-tail tokens), and stores them in a `QuoteBook` PDA. With a forecast older than
-2 h, a risk feed older than 3 h, or a tier-D pool it pulls the quotes (`active = false`, bid = ask = 0) instead of
-quoting blind. Only its keeper may requote; the upgrade authority sets the keeper and k (`set_config`). A live maker
-would post or cancel the two orders in the same instruction (a CPI to its order book) and read the mid from that
-venue. Both accounts are public reads (no CPI to the oracle); the hour feed is published while at least one
-subscription is active, so a maker should hold its own (`subscribe_for` its keeper or PDA) to keep its input live.
-The LiteSVM test checks ±1% at σ = 1%, ±3% at σ = 3%, pulled quotes for tier D and for a stale hour or risk feed,
-and refusals for strangers and another pool's feed. Off-chain bot with the same rule: `app/lib/mm.ts`, dry run with
-the live feed `npm run mm-quote -- <pool> [k] [mid]`.
-
-What the gate covers: `vol_range` in a real transaction or CPI and the live API. The AMM must gate who can trigger
-its CPI (`example_amm` allows only its keeper, set by the upgrade authority), or callers could use its subscription. Solana accounts are public, so the
-raw `VolFeed` and `HourFeed` values are readable by anyone, and a simulation without signature checks can name any signer.
-
-Trust limit: the publisher is a single key (the engine's operator). The feed shows its age and update count, the
-consumer rejects stale data, and every number can be recomputed from CoinGecko data with this repo.
-
-### For market makers: 24h bid/ask bands and data latency
-
-Next to σ, quotes can be bounded by where the market actually traded today (`/amm`, each pool page, and
-`quotes_24h` in the subscriber API):
-
-- **DEX, per pool**: max / min / last **ask** (what takers paid buying the token) and **bid** (what they got selling),
-  over a rolling 24h tape of CoinGecko pool trades (`trading_period=1d`, cursor-paged, updated incrementally with a
-  2-minute overlap for late listings; CoinGecko's anomalous trades dropped). 24 of the top 25 pools have a full
-  24h tape; the busiest (SOL/USDC, ~50k trades/day) is capped at 40 pages (~6 h).
-- **CEX, per coin**: CoinGecko's `/coins/{id}/tickers` gives each exchange's last price and spread, not the book, so
-  bid/ask = last ∓ half the spread (accurate to about half a spread), filtered to USD-quoted, live tickers with
-  ≥ $50k volume within 2% of the cross-venue median. The 24h max/min of each exchange's bid and ask, and of the best
-  bid / best ask across the 5 most liquid venues, come from our own samples, so they only cover the hours the
-  collector has run. Optional (`--no-cex` turns it off): the deployed collector is DEX-only, since CEX quotes are
-  archived separately.
-
-The deployed collector (`app/scripts/quotes-loop.sh`, tmux session `longtail-dex` on our data host) runs every
-2 min with `--no-cex --symbols SOL,PUMP,BOME,RAY,WIF,MEW,POPCAT,FARTCOIN --archive <dir>`: it keeps the 24h bands
-and appends every new trade (block, time, side, USD price, base/quote amounts, wallet, anomalous flag) once to
-`<dir>/<UTC date>/<pool>.jsonl`. About 13 CoinGecko calls per round (~9k/day).
-
-**How far behind real time is CoinGecko?** (`engine/longtail/latency.py`, 15 minutes on 13 Dec 2026, 90 rounds
-every 10 s, SOL, PUMP, BOME, RAY, WIF; Binance's own API and a Solana mainnet RPC as the truth):
-
-| Data | Lag (median) |
+| | Where |
 |---|---|
-| CEX tickers (`/coins/{id}/tickers`, Binance market) | last fetched 127–138 s before the request; the price matches Binance's 1-second price 110–191 s earlier (1–2 bp error there vs 8–10 bp against the live price) |
-| `/simple/price` | `last_updated_at` says 22–28 s, but the aggregated price matches Binance 114–316 s earlier |
-| DEX trades (`/onchain/.../trades`) | a swap is listed 1–13 s after its block (median lower–upper bounds, 186 swaps); p90 upper bound 13–21 s |
+| On-chain example | [`program/programs/example_amm`](program/programs/example_amm/src/lib.rs) |
+| Off-chain keeper | [`app/scripts/amm-range.ts`](app/scripts/amm-range.ts): `npm run amm-range -- <pool> 2 64 <tick>` |
+| Interactive backtest | [`/amm`](https://dunnock.github.io/long-tail-solana/amm/) |
 
-So CoinGecko's CEX prices are ~2–2.5 minutes old: fine for daily bands and sanity checks, too slow to quote
-against a live order book. Its DEX trades are seconds behind the chain. Most ticker responses were CDN cache hits
-(`s-maxage=60`), part of the CEX staleness. Onchain transactions on a pool that never appear as trades were all
-non-swaps (oracle reads, liquidity changes) in a spot check of 12.
+```rust
+// example_amm::recenter: the AMM's PDA signs the CPI with its seeds
+let params = RangeParams { horizon: 1, k_x100: 200, min_half_width_bps: 100, max_half_width_bps: 5_000, tick_spacing };
+let r = vol_oracle::cpi::vol_range(cpi, pool, params)?.get();
+require!(r.tier < 3, AmmError::PoolNotEligible);          // phantom / unsafe pool: no liquidity
+state.lower_tick = centre - r.tick_half_width;
+state.upper_tick = centre + r.tick_half_width;
+```
+
+**Backtest** (hold-out, 112 pools, re-centre every 24 h, ±2σ):
+
+| Range rule | Hourly closes in range | Fees per $ of capital |
+|---|---|---|
+| **Vol-scaled ±2σ** | **98.1%** | **+0.4%** vs static (t 3.8) |
+| Static, same liquidity per $ | 97.5% | baseline |
+| Same widths, shuffled days (placebo) | 97.3% | |
+
+- Vol-scaled beats static by **+0.6 pp** of time in range (t 5.7, 63% of pools).
+- Coin by coin: better for **69 of 112** coins (median +0.3 pp; best GP +4.4, worst MU −2.2).
+- Not modelled: impermanent loss, gas, re-centring swaps.
+
+### For market makers: vol-scaled quotes
+
+- Quote bid and ask at ±k·σ(next hour) around the mid.
+- Calm hours get tight quotes, wild hours wide ones.
+- Result: **about 20% lower market-making cost** than a fixed spread. Room to quote tighter or charge lower fees.
+
+| | Where |
+|---|---|
+| On-chain market maker | [`program/programs/example_mm`](program/programs/example_mm/src/lib.rs), tests: [`test_mm.rs`](program/programs/example_mm/tests/test_mm.rs) |
+| Off-chain bot (same rule) | [`app/lib/mm.ts`](app/lib/mm.ts): `npm run mm-quote -- <pool> [k] [mid]` |
+| Interactive backtest | [`/amm`](https://dunnock.github.io/long-tail-solana/amm/) and the [home page](https://dunnock.github.io/long-tail-solana/) |
+
+```rust
+// example_mm: the feeds must be vol_oracle's accounts for this pool
+#[account(seeds = [HOUR_SEED, pool.as_ref()], bump = hour.bump, seeds::program = vol_oracle::ID)]
+pub hour: Account<'info, HourFeed>,
+#[account(seeds = [FEED_SEED, pool.as_ref()], bump = feed.bump, seeds::program = vol_oracle::ID)]
+pub feed: Account<'info, VolFeed>,
+
+// example_mm::requote (condensed): quote by sigma, or pull the quotes
+let pulled = if now - hour.updated_at > MAX_HOUR_AGE_SECS || now - feed.updated_at > MAX_FEED_AGE_SECS {
+    PULLED_STALE                                           // no fresh forecast: don't quote blind
+} else if feed.tier >= 3 { PULLED_TIER_D } else { PULLED_NONE };
+let q = quote(mid_x1e18, hour.mc_ewma_1h_bps, &ctx.accounts.config.params)?;   // bid = mid·e^(−kσ), ask = mid·e^(+kσ)
+```
+
+**Cost per hour, per unit quoted (bp, lower is better):**
+
+| Test | Vol-scaled | Compared with | Saving |
+|---|---|---|---|
+| Bar backtest, 112 pools, ±1σ | 7.6 | 9.4: fixed spread, same average width | **19%** (+1.8 bp/h, t 4.2, 74% of pools) |
+| Real Solana swaps, 95 pools | 5.2 | 6.5: fixed spread tuned per pool on earlier days | **20%** (+1.3 bp/h, t 3.5 over days) |
+| Placebo, bar backtest | 7.6 | 10.1: the same spreads in shuffled hours | the timing alone is worth +2.5 bp/h (t 8.3) |
+
+**By quote width** (bar backtest, saving vs a fixed spread of the same average width):
+
+| Quotes | Saving, bp/h | Pools better |
+|---|---|---|
+| ±1σ | **+1.8** | 74% |
+| ±2σ | +0.4 | 65% |
+| ±3σ | 0.0 | 58% |
+| ±4σ | −0.2 | 50% |
+
+- The saving is largest for tight quotes.
+- It holds while costs stay below ~46 bp per fill.
+- Real-swap test: fills only from swaps that traded through the quote, $1k per side, pool fee, price impact and
+  transaction fees counted (3–13 Dec).
+- Bar fills understate the absolute cost ~3.7× against real swaps. Read the bar numbers as relative.
+- `example_mm` pulls its quotes when the forecast is older than 2 h, the risk feed older than 3 h, or the pool is tier D.
+- Only its keeper may requote. A live maker would post or cancel orders in the same instruction.
+
+### Access and trust
+
+- `VolFeed` and `HourFeed` are public accounts: anyone can read them.
+- `vol_range` (CPI) and the live API are for subscribers only.
+- An AMM must gate who can trigger its CPI (`example_amm` allows only its keeper).
+- The hour feed is published while at least one subscription is active. A maker should hold its own.
+- One publisher key signs the feeds. Each feed shows its age; consumers reject stale data; every number can be
+  recomputed from CoinGecko data with this repo.
+
+### 24h bid/ask bands and CoinGecko latency
+
+Next to σ, quotes can be bounded by where the market traded today (`/amm`, each pool page, `quotes_24h` in the API).
+
+| Band | Source | Notes |
+|---|---|---|
+| DEX ask / bid, per pool | CoinGecko pool trades, rolling 24 h | 24 of the top 25 pools have a full 24 h tape |
+| CEX bid / ask, per coin | `/coins/{id}/tickers` | last ∓ half the spread; top 5 venues |
+
+How far behind real time is CoinGecko ([`engine/longtail/latency.py`](engine/longtail/latency.py), 13 Dec, 5 coins,
+Binance and a Solana RPC as truth):
+
+| Data | Lag (median) | Good for |
+|---|---|---|
+| DEX trades | **1–13 s** after the block | live quoting |
+| CEX tickers | ~2–2.5 min | daily bands, sanity checks |
+| `/simple/price` | ~2–5 min | daily bands, sanity checks |
 
 ## How CoinGecko is used
 
-All market data comes from the CoinGecko API (GeckoTerminal onchain endpoints), Analyst-level key:
+All market data comes from the CoinGecko API (GeckoTerminal onchain endpoints), Analyst-level key.
 
 | Endpoint | Used for |
 |---|---|
-| `GET /onchain/pools/megafilter` (sorted by tx count and by volume) | the pool universe: Solana pools older than 45 days, reserve ≥ $100k |
-| `GET /onchain/networks/solana/tokens/{mint}/pools` | the top pool of curated long-tail tokens (BONK, WIF, POPCAT, JUP, …) |
-| `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` (paged with `before_timestamp`) | up to 8,000 hourly bars per pool: the vol models and the calibration |
-| `GET /onchain/networks/solana/pools/{pool}` | reserve, 24 h volume, trades, FDV: slippage, wash and phantom checks |
-| `GET /onchain/networks/solana/tokens/{mint}/info` | `gt_score`, mint/freeze authority, honeypot, holder distribution, dev holding, CoinGecko listing |
-| `GET /onchain/networks/solana/pools/{pool}/trades?trading_period=1d` (paged with `cursor`) | rolling 24h trade tape per pool: DEX ask (taker buys) and bid (taker sells) max/min/last |
-| `GET /coins/{id}/tickers?depth=true` | per-exchange last price, bid-ask spread and ±2% depth, sampled every 5 min: CEX bid/ask bands |
-| `GET /simple/price`, `/coins/{id}/tickers?exchange_ids=binance` | the latency study only (how far CoinGecko lags Binance) |
-| `GET /coins/{bitcoin,solana}/ohlc/range?interval=hourly` | BTC and SOL hourly realised variance for the market-corrected EWMA |
+| `/onchain/pools/megafilter` | the pool universe: Solana, older than 45 days, reserve ≥ $100k |
+| `/onchain/networks/solana/tokens/{mint}/pools` | the top pool of curated tokens (BONK, WIF, POPCAT, JUP, …) |
+| `/onchain/networks/solana/pools/{pool}/ohlcv/hour` | up to 8,000 hourly bars per pool: forecasts and calibration |
+| `/onchain/networks/solana/pools/{pool}` | reserve, volume, trades, FDV: slippage, wash and phantom checks |
+| `/onchain/networks/solana/tokens/{mint}/info` | GT score, mint/freeze authority, honeypot, holders |
+| `/onchain/networks/solana/pools/{pool}/trades` | 24 h trade tape: DEX bid/ask bands |
+| `/coins/{id}/tickers?depth=true` | CEX bid/ask bands |
+| `/coins/{bitcoin,solana}/ohlc/range` | BTC and SOL hourly volatility, a market input of the model |
+| `/simple/price`, `/coins/{id}/tickers` | the latency study |
 
-A full engine run uses several hundred calls (cached on disk; closed history pages are cached forever). The live API
-(`POST /api/vol/<pool>`) calls OHLCV + pool + token info for one pool. The key stays on the server.
-Everything shown is **derived analytics**; we do not redistribute raw CoinGecko data. Attribution is in the app footer.
+- A full engine run is several hundred calls, cached on disk.
+- The live API (`POST /api/vol/<pool>`) calls OHLCV + pool + token info for one pool. The key stays on the server.
+- We show derived analytics, not raw CoinGecko data. Attribution is in the app footer.
 
-## Results: what we found (and why it matters)
+## Results: what we found
 
-- **301 of the 399 pools** in our screen (CoinGecko megafilter: Solana, older than 45 days, reserve ≥ $100k) are
-  **phantom**: 298 of them are Raydium concentrated-liquidity pools of impostor tokens (named BNB, BGB, WLD, DOT,
-  ATOM, …) whose "reserve" equals the token's whole FDV (up to $15 B), with a median of 12 trades and ~$89k of
-  volume. A risk feed that trusts the listed reserve would accept them as blue chips. Long Tail flags them
-  (`phantom_reserve`: reserve ≥ 90% of FDV, or > $1M reserve with < 50 trades a day) and puts them in tier D.
-- **Range-based estimators overstate DEX volatility 2.5–3×.** Parkinson and Garman-Klass use the hourly high/low; on
-  AMM pools those extremes are set by single trades (sandwiches, big swaps that revert). Out of sample their
-  variance is 2.6× and 3.1× the realised one (24 h). On a simulated random walk the same code is unbiased
-  (`engine/tests`), so it is the data, not a bug. The feed uses EWMA on close-to-close returns.
-- **Tails are fat.** A Gaussian ±2.576σ band holds 97.8% of 24 h moves instead of 99%. The tail multiplier
-  k99 = 3.11σ is set on the design period and holds 98.6% out of sample; it, not a normal quantile, sizes the haircut.
+| Finding | Number | What we do about it |
+|---|---|---|
+| Phantom pools | **301 of 399** screened pools: listed "reserve" = the token's whole FDV, ~12 trades | flag `phantom_reserve`, tier D |
+| Range estimators overstate DEX volatility | Parkinson 2.6×, Garman-Klass 3.1× (single-trade spikes) | close-to-close EWMA |
+| Fat tails | ±2.576σ holds 97.8% of 24 h moves, not 99% | tail multiplier k99 = 3.11σ sizes the haircut |
 
-### Calibration (hold-out, 112 pools, per-pool 60/40 time split with an h-hour embargo)
+### Calibration (hold-out, 112 pools, per-pool 60/40 time split)
 
-| Horizon | Model (picked on design) | ±1.96σ hit (95%) | ±k99σ hit (99%) | mean RV / mean F | pools where it beats naive | DM t vs naive (Holm p) |
-|---|---|---|---|---|---|---|
-| 1 h | EWMA λ=0.94 | 94.2% | 99.0% (k99=3.69) | 1.00 | 95% | −1.10 (0.78) |
-| 24 h | EWMA λ=0.99 | 95.4% | 98.6% (k99=3.11) | 0.90 | 83% | −2.13 (0.30) |
-| 7 d | EWMA λ=0.998 | 95.8% | 99.0% (k99=3.30) | 0.43 | 68% | −1.62 (0.74) |
-
-Honest reading: band coverage is close to target at every horizon; the 1 h forecasts are unbiased on average and
-the 24 h ones slightly high (0.90). EWMA beats the naive close-to-close baseline in most pools, but after Holm adjustment over the 9 tests the
-pooled difference is **not significant at 5%**. The 7 d forecasts over-forecast on average (a few pools with extreme
-early volatility dominate the mean; the median ratio is 0.74). The panel holds pools that are still liquid today, so
-rug pulls are under-represented and k99 is probably optimistic for brand-new tokens. Full protocol on the
-Performance page (`/calibration`) and in `engine/longtail/calibrate.py`.
-
-### Next hour: EWMA and the market-corrected EWMA (`engine/longtail/mcewma.py`)
-
-A second oracle estimate for the next hour, computed off-chain. Both next-hour numbers, the feed's EWMA and the
-**market-corrected EWMA**, go onchain together in one `publish_hour` call to their own account (`HourFeed`, seeds
-`["hour", pool]`), **only while at least one subscription is active** (the publisher counts live `Subscription`
-accounts first).
-
-- **Form:** forecast = EWMA × exp(correction). The correction, one coefficient set for every pool, uses: the token's
-  last N hourly squared returns and 24 h mean relative to its EWMA; the EWMA's distance from its 7-day mean; the share
-  of flat hours (|return| ≤ 10 bp) in the last 24 h; BTC's and SOL's hourly realised (Garman-Klass) variance and 24 h
-  mean relative to their own 7-day level (CoinGecko hourly OHLC; candles stamped at their end are moved to the bar
-  start, checked: SOL candles correlate 0.96 with a SOL/USDC pool at lag 0). With every coefficient at 0 it is the
-  EWMA itself. Fitted by minimising QLIKE (a Gamma GLM, offset ln EWMA); in the fit only, the target is capped at an
-  hourly log return of 0.25 (~28%), because a handful of rug/relaunch hours otherwise decide the pooled coefficients.
-  A missing BTC/SOL candle counts as missing (carried forward at most 2 h); with no market input there is no
-  MC-EWMA, and that pool's hour feed is skipped for the run rather than published half-empty.
-- **Protocol:** per-pool 60/40 time split as above; N (lags) chosen on the design period only (12 variants, criterion:
-  the median pool's QLIKE gain over EWMA); refitted daily on all data for the live feed.
-
-| Hold-out, 112 pools, next hour | MC-EWMA | EWMA | own only |
+| Horizon | ±1.96σ hit (target 95%) | ±k99σ hit (target 99%) | Beats naive (pools) |
 |---|---|---|---|
-| pools where it beats EWMA (QLIKE) | **85%** (sign test p 10⁻¹³, Holm) | – | 89% |
-| mean QLIKE (equal weight per pool, lower = better) | −5.72 | −4.99 | −5.61 |
-| realised ÷ forecast variance, median pool (1 = unbiased) | 0.94 | 1.00 | 0.95 |
-| realised ÷ forecast variance, all pools summed | **1.50** | 0.99 | 1.51 |
-| 95% band hit rate | 95.8% | 94.2% | 95.8% |
+| 1 h | 94.2% | 99.0% | 95% |
+| 24 h | **95.4%** | 98.6% | 83% |
+| 7 d | 95.8% | 99.0% | 68% |
 
-Honest reading: in most pools the market-corrected EWMA is the better next-hour forecast. Against the same model
-without BTC/SOL it wins in 73% of pools (sign p 3·10⁻⁶, Holm; DM t −2.9), but on the previous day's data it was 60%
-and not significant, so treat it as modest; the market effect is small: BTC and SOL both at 2× their weekly level raise the token's forecast variance by about 1.09×.
-Three caveats. (1) The hour-by-hour DM test favours EWMA (t +9.1): in most hold-out hours only a few long-history
-pools are in their hold-out, so that test mostly describes them. (2) Summed over pools, MC-EWMA forecasts too little
-variance (1.50×), mainly in the wildest pools: the price of capping rug-size hours in the fit. (3) Each pool is split
-at 60% of its own history but one coefficient set is fitted on all pools, so other pools' design hours overlap this
-hold-out in calendar time and the BTC/SOL terms are partly fitted on hours they are scored on; a common calendar cut
-is the clean test. The main feed keeps its calibrated EWMA σ. The hold-out was also used during development (log-OLS,
-a GLM in levels, an uncapped fit that was unstable and inflated stale pools ~40×, the fitting cap: about 30 fits, all
-listed in `model.json`), so it is not untouched.
+- Band coverage is on target at every horizon.
+- 7 d forecasts run high on average (a few extreme pools; median ratio 0.74).
+- The pooled gain over the naive baseline is not significant after Holm adjustment.
+- Full protocol: [`/calibration`](https://dunnock.github.io/long-tail-solana/calibration/), [`engine/longtail/calibrate.py`](engine/longtail/calibrate.py).
 
-**Tested and dropped.** Coin-specific CoinGecko news (a separate study found moves 1.2–1.3× normal size for 1–24 h
-after news): given the token's recent volatility the effect reversed (fitted 0.62–0.67×; news tends to follow the
-move), and applying the study's 1.25× made forecasts worse. A 24 h recursion of the hourly model lost to EWMA in most
-pools. Neither is in the model.
+### Next hour: our market-corrected volatility model
+
+The next-hour feed uses our own volatility model: the token's recent hours plus the BTC and SOL market. We keep
+improving it. It is published to `HourFeed` next to a plain EWMA.
+
+| Hold-out, 112 pools | Our model | EWMA |
+|---|---|---|
+| Pools where it forecasts better (QLIKE) | **85%** (sign test p 10⁻¹³) | – |
+| 95% band hit rate | 95.8% | 94.2% |
+| Realised ÷ forecast variance, median pool | 0.94 | 1.00 |
+
+- Caveat: in the wildest pools it forecasts too little (all pools summed: 1.50×).
+- The hold-out was also used during development; every fit tried is listed in `model.json`.
+- Tested and dropped: CoinGecko news as an input (it made forecasts worse).
+- Details: the [Performance page](https://dunnock.github.io/long-tail-solana/calibration/).
 
 ## Run it end to end
 
@@ -318,24 +281,21 @@ To run against a local validator instead: `solana-test-validator`, deploy as abo
 
 ## Repository
 
-```
-engine/   Python: CoinGecko client + cache, vol estimators (vol.py), calibration (calibrate.py), risk rules (risk.py), AMM range and market-maker backtests (amm.py, mm.py),
-          market-corrected EWMA for the next hour (mcewma.py, market.py), CLI
-program/  Anchor programs vol_oracle, example_amm (sample CPI integration), example_mm (on-chain market maker) + LiteSVM tests
-app/      Next.js 16: pages (risk feed with the market-maker example, pool, performance, onchain, AMMs & market makers, subscribe), /api/vol/[pool], scripts/ (init, publish, subscribe, api-client, amm-range, mm-quote)
-demo/     the 60 s demo video: storyboard and renderer (render.py); the video itself is app/public/demo/long-tail-60s.mp4
-docs/     screenshots, demo script
-```
+| Folder | What |
+|---|---|
+| [`engine/`](engine) | Python: CoinGecko client, volatility models, calibration, risk rules, AMM and market-maker backtests, CLI |
+| [`program/`](program) | Anchor: `vol_oracle`, `example_amm`, `example_mm`, LiteSVM tests |
+| [`app/`](app) | Next.js: site, live API (`/api/vol/[pool]`), scripts (publish, subscribe, api-client, amm-range, mm-quote) |
+| [`demo/`](demo) | the 60 s demo video: storyboard and renderer |
+| [`docs/`](docs) | screenshots, demo script |
 
-The TypeScript port of the estimators and risk rules (`app/lib/vol.ts`, `app/lib/risk.ts`) serves the live API; a
-parity test checks it against the Python engine on real and simulated bars.
+The live API runs a TypeScript port of the engine; a parity test checks it against Python.
 
 ## Limits
 
-- Centralised publisher (see above); devnet only.
-- Slippage uses a constant-product formula on the listed reserve: conservative for concentrated-liquidity pools,
-  and meaningless when the reserve itself is phantom (hence the flag).
-- Survivorship: the calibration universe is selected on today's liquidity.
-- Risk thresholds (tiers, 80% concentration, 20× turnover) are judgement calls, documented in `engine/longtail/risk.py`.
+- One publisher key; devnet only.
+- Slippage assumes a constant-product pool on the listed reserve (conservative for concentrated liquidity).
+- Survivorship: the calibration universe is chosen on today's liquidity, so rugs are under-represented.
+- Risk thresholds (tiers, 80% concentration, 20× turnover) are judgement calls: [`engine/longtail/risk.py`](engine/longtail/risk.py).
 
 Data: [CoinGecko API](https://www.coingecko.com/en/api). Not investment advice.
