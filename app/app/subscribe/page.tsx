@@ -3,7 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { LAMPORTS_PER_SOL, Transaction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { fetchConfig, subscribeIx, subPda, configPda, type ConfigAcc } from "@/lib/oracle";
-import { explorer, PROGRAM_ID } from "@/lib/config";
+import { CLUSTER, explorer, PROGRAM_ID } from "@/lib/config";
 import { useSubscription } from "@/components/useSubscription";
 import { asset, STATIC } from "@/lib/base";
 
@@ -12,12 +12,29 @@ export default function Subscribe() {
   const { publicKey, sendTransaction } = useWallet();
   const { sub, active, refresh } = useSubscription();
   const [cfg, setCfg] = useState<ConfigAcc | null | undefined>(undefined);
+  const [cfgReadFailed, setCfgReadFailed] = useState(false);
+  const [cfgReload, setCfgReload] = useState(0);
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [sig, setSig] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  useEffect(() => { fetchConfig(connection).then(setCfg).catch(() => setCfg(null)); }, [connection]);
+  useEffect(() => {
+    let cancelled = false;
+    fetchConfig(connection).then((value) => {
+      if (!cancelled) { setCfg(value); setCfgReadFailed(false); }
+    }).catch(() => {
+      // An RPC or decoding failure cannot establish that the account is absent.
+      if (!cancelled) { setCfg(undefined); setCfgReadFailed(true); }
+    });
+    return () => { cancelled = true; };
+  }, [connection, cfgReload]);
+
+  function retryConfig() {
+    setCfg(undefined);
+    setCfgReadFailed(false);
+    setCfgReload((n) => n + 1);
+  }
   // "" while pre-rendering and hydrating, the real origin after: no hydration mismatch
   const origin = useSyncExternalStore(() => () => {}, () => window.location.origin, () => "");
   const cost = cfg ? (cfg.pricePerDay * days) / LAMPORTS_PER_SOL : null;
@@ -72,7 +89,19 @@ export default function Subscribe() {
               {err && <p className="small bad">{err}</p>}
             </>
           )}
-          {cfg === null && <p className="small bad">Program config not found on this cluster.</p>}
+          {cfgReadFailed && (
+            <p className="small amber" role="alert">
+              Could not read the program configuration on {CLUSTER}. The request failed; this does not mean the program is missing.{" "}
+              <button className="btn ghost sm" onClick={retryConfig}>Retry connection</button>
+            </p>
+          )}
+          {cfg === null && (
+            <p className="small bad" role="alert">
+              No configuration account found on {CLUSTER}. Check the program address and cluster.{" "}
+              <button className="btn ghost sm" onClick={retryConfig}>Check again</button>
+            </p>
+          )}
+          {cfg === undefined && !cfgReadFailed && <p className="small muted" role="status">Checking configuration on {CLUSTER}…</p>}
         </div>
         <div className="panel">
           <h3>Program</h3>

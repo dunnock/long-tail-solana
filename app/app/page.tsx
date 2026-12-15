@@ -83,16 +83,36 @@ export default function Home() {
 
   return (
     <>
-      <h1>Less sting. More edge.</h1>
-      <p className="lead" style={{ marginBottom: 10 }}>
-        On-chain volatility forecasts for long-tail Solana pools let a maker quote by σ: about{" "}
-        <b>20% lower market-making cost</b> than a fixed spread (19% vs the same width in the 112-pool backtest; 20% vs a
-        tuned spread on real Solana swaps). Room to quote tighter or charge lower fees, and win the flow.
-      </p>
-      <div className="filters" style={{ marginTop: 0 }}>
-        <a className="btn" href="#how-to-use">How to use ↓</a>
-        <a className="btn ghost" href="#maker">How it works ↓</a>
-      </div>
+      <section className="liquidity-hero" aria-labelledby="liquidity-title">
+        <div className="liquidity-pitch">
+          <h1 id="liquidity-title">Less sting. More edge.</h1>
+          <p className="hero-evidence">
+            <strong>{value?.mm ? `${value.mm.bps > 0 ? "+" : ""}${value.mm.bps.toFixed(1)}` : "+1.8"} bp/hour</strong>
+            {" "}saved per unit quoted in the market-maker backtest.
+          </p>
+          <p className="lead">
+            On-chain volatility forecasts for long-tail Solana pools let a maker quote by σ: about{" "}
+            <b>20% lower market-making cost</b> than a fixed spread (19% vs the same width in the 112-pool backtest; 20% vs a
+            tuned spread on real Solana swaps). Room to quote tighter or charge lower fees, and win the flow.
+          </p>
+          <div className="hero-actions">
+            <a className="btn" href="#how-to-use">How to use ↓</a>
+            <a className="btn ghost" href="#maker">How it works ↓</a>
+          </div>
+          <p className="hero-method">
+            Same-width backtest: ±1σ quotes, {value?.mm?.n ?? 112} pools, {value?.mm?.cost ?? 10} bp per fill.
+            Both strategies lost money; volatility-aware quotes lost less. <Link href="/amm">Backtests →</Link>
+          </p>
+        </div>
+        <figure className="hero-film">
+          <video controls playsInline preload="none" poster={asset("/demo/poster.png")}
+            width={1080} height={1080} aria-label="Long Tail: a one-minute animated demo of volatility-aware liquidity">
+            <source src={asset("/demo/long-tail-60s.mp4")} type="video/mp4" />
+            <a href={asset("/demo/long-tail-60s.mp4")}>Download the one-minute Long Tail demo</a>
+          </video>
+          <figcaption>Forecast the weather. Find your calm. <span>60 seconds · sound optional</span></figcaption>
+        </figure>
+      </section>
 
       <div className="grid g4">
         <div className="panel stat"><div className="v">{stats?.n ?? "…"}</div><div className="l">pools tracked (older than 45 days, reserve ≥ $100k, plus curated)</div></div>
