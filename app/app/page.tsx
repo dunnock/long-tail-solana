@@ -86,8 +86,8 @@ export default function Home() {
       <h1>Less sting. More edge.</h1>
       <p className="lead" style={{ marginBottom: 10 }}>
         On-chain volatility forecasts for long-tail Solana pools let a maker quote by σ: about{" "}
-        <b>19% lower market-making cost</b> than a fixed spread of the same width (+1.8 bp/hour; 20% on real Solana
-        swaps). Room to quote tighter or charge lower fees, and win the flow.
+        <b>20% lower market-making cost</b> than a fixed spread (19% vs the same width in the 112-pool backtest; 20% vs a
+        tuned spread on real Solana swaps). Room to quote tighter or charge lower fees, and win the flow.
       </p>
       <div className="filters" style={{ marginTop: 0 }}>
         <a className="btn" href="#how-to-use">How to use ↓</a>

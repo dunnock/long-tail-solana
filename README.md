@@ -3,8 +3,8 @@
 **Volatility-aware liquidity for long-tail Solana pools.** Makers and AMMs on long-tail tokens quote one fixed
 spread and get picked off when the token moves. Long Tail publishes a **next-hour volatility forecast for each pool it covers
 to a Solana program**, so quotes widen before the move and tighten when it is calm. Against a fixed spread of the
-same average width that saves a maker **+1.8 bp per hour, about 19% lower market-making cost** (20% on real Solana
-swaps, see [For market makers](#for-market-makers-vol-scaled-quotes-enginelongtailmmpy-also-on-amm)): room to quote tighter or charge lower fees and win the flow.
+same average width that saves a maker **+1.8 bp per hour, about 19% lower market-making cost** in the bar backtest;
+on real Solana swaps, against a fixed spread tuned per pool, the cost is 20% lower (see [For market makers](#for-market-makers-vol-scaled-quotes-enginelongtailmmpy-also-on-amm)): room to quote tighter or charge lower fees and win the flow.
 
 **Easy to use:** a program reads one account, the pool's feed PDA, and scales its quotes by σ. The open-source
 on-chain market maker (`program/programs/example_mm`) shows the whole requote; bots read the same feed or the API.
