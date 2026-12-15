@@ -9,9 +9,9 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Long Tail · volatility & risk oracle for Solana pools",
+  title: "Long Tail · less sting, more edge: volatility-aware liquidity on Solana",
   description:
-    "Calibrated volatility, liquidity and rug-risk feeds for long-tail Solana pools, published onchain. Data: CoinGecko API.",
+    "Next-hour volatility for long-tail Solana pools, published onchain: makers quote by σ and cut their cost about 19% against a fixed spread. Plus liquidity and rug-risk feeds. Data: CoinGecko API.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

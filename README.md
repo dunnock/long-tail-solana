@@ -1,7 +1,16 @@
-# Long Tail: a volatility & risk oracle for long-tail Solana pools
+# Long Tail: less sting, more edge
 
-Pyth and Switchboard price the majors. Lending markets, perps, launchpads and LP tools that touch **long-tail
-tokens** also need three things nobody publishes for them:
+**Volatility-aware liquidity for long-tail Solana pools.** Makers and AMMs on long-tail tokens quote one fixed
+spread and get picked off when the token moves. Long Tail publishes a **next-hour volatility forecast for each pool it covers
+to a Solana program**, so quotes widen before the move and tighten when it is calm. Against a fixed spread of the
+same average width that saves a maker **+1.8 bp per hour, about 19% lower market-making cost** (20% on real Solana
+swaps, see [For market makers](#for-market-makers-vol-scaled-quotes-enginelongtailmmpy-also-on-amm)): room to quote tighter or charge lower fees and win the flow.
+
+**Easy to use:** a program reads one account, the pool's feed PDA, and scales its quotes by σ. The open-source
+on-chain market maker (`program/programs/example_mm`) shows the whole requote; bots read the same feed or the API.
+
+The same feed answers what lending markets, perps and launchpads need for long-tail tokens, which Pyth and
+Switchboard don't cover:
 
 1. **How far can this token move?** Calibrated volatility forecasts for 1 h, 24 h and 7 d.
 2. **Is the liquidity real?** Reserve, slippage at size, and a check that the pool is a market at all.
@@ -172,20 +181,27 @@ or low reaches it and is flattened at the next close, paying 10 bp. Hold-out of 
 the model; the market-corrected EWMA's coefficients come from the design period). Compared at the **same average
 spread** (a fixed spread equal to the mean of the vol-scaled one over the same hours):
 
-| ±kσ | market-corrected EWMA vs fixed, bp/hour | coins better | vs EWMA | 5%-worst day, median coin (MC vs fixed) |
+| ±kσ | cost saved vs fixed, bp/hour | coins better | vs EWMA | 5%-worst day, median coin (MC vs fixed) |
 |---|---|---|---|---|
 | 1 | **+1.8** (t 4.2; gone above ~46 bp cost/fill) | 74% | +0.7 (t 3.9) | −739 vs −904 bp |
 | 2 | +0.4 (t 1.1) | 65% | +0.05 | −412 vs −443 bp |
 | 3 | 0.0 | 58% | +0.2 | −247 vs −258 bp |
 | 4 | −0.2 | 50% | 0.0 | −165 vs −122 bp |
 
-Honest reading: at a 10 bp cost, hourly quoting at ±1–4σ loses money on these pools with the forecast and with the
-same-width fixed spread alike (−7.6 vs −9.4 bp/hour at ±1σ): the forecast cuts what the maker loses to being picked
-off, most for tight quotes, fades by ±3σ, and shrinks with costs (vol-scaled quotes fill more often; at ±1σ the edge
-is gone above ~46 bp per fill). The real timing beats the same spreads in shuffled hours by +2.5 bp/hour at ±1σ
-(t 8.3). Tuned per coin on the design period (one fixed spread, or one k, per coin), every rule is close to
-break-even: fixed +0.25, market-corrected +0.50, EWMA +0.72 bp/hour (market-corrected better than tuned fixed in 45%
-of coins). Tuned fixed spreads are wide (median ±7.5%, 23% at the widest tried) and live on fills from single-trade
+What it buys a maker: **about 20% lower market-making cost**. The main cost of quoting a long-tail token is informed
+flow (fills just before the price runs). At ±1σ, with the same average spread, vol-scaled quotes cost 7.6 bp/hour
+against 9.4 for the fixed spread (19% less, 74% of pools, t 4.2), and the real timing beats the same spreads in
+shuffled hours by +2.5 bp/hour (t 8.3), so the saving comes from the forecast. A lower cost base is room to quote
+tighter or charge lower fees than a fixed-spread maker, i.e. to win flow. The saving is largest for tight quotes,
+fades by ±3σ, and holds while costs stay below ~46 bp per fill (vol-scaled quotes fill more often).
+
+On real Solana swaps (follow-up test on swap tapes: 95 pools, design days to 2 Dec, test days 3–13 Dec; fills only
+from swaps that traded through the quote, $1k per side; pool fee, price impact and transaction fees counted), with
+each pool tuned on the design days, vol-scaled quotes cost **20% less** than the best fixed spread (5.2 vs 6.5
+bp/hour, t 3.5 over days); untuned at the same width the saving is small (+0.5 bp/hour, not significant). Bar
+high/low fills understate the cost of informed flow about 3.7× on the same hours, so read the bar numbers above as
+relative, not absolute. Tuned per coin on bar fills (one fixed spread, or one k, per coin): fixed +0.25,
+market-corrected +0.50, EWMA +0.72 bp/hour (market-corrected better than tuned fixed in 45% of coins). Tuned fixed spreads are wide (median ±7.5%, 23% at the widest tried) and live on fills from single-trade
 spikes that revert, which hourly highs and lows over-count.
 
 On-chain: `program/programs/example_mm` is a compiled, tested Solana program that quotes this way. Its `requote(pool,

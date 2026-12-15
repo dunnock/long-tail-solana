@@ -203,7 +203,7 @@ ticks = ceil(w / ln 1.0001)  → tick_spacing`}</pre>
           {bt.pools?.length ? (
             <>
               <h2 className="mt">Coin by coin</h2>
-              <AmmByCoin pools={bt.pools} k={k} />
+              <AmmByCoin pools={bt.pools} k={k} coins={snap?.pools} />
             </>
           ) : null}
         </>

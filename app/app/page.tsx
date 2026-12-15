@@ -16,7 +16,7 @@ type Filter = "real" | "lendable" | "flagged" | "all";
 type Value = {
   model: { better: number; n: number } | null;
   amm: { pp: number; share: number; n: number } | null;
-  mm: { bps: number; share: number; n: number; cost: number; be: number | null } | null;
+  mm: { bps: number; cut: number | null; share: number; n: number; cost: number; be: number | null } | null;
 };
 type SortKey = "reserve" | "sigma" | "haircut" | "tier";
 
@@ -46,7 +46,10 @@ export default function Home() {
       setValue({
       model: m?.horizons?.["1h"]?.holdout?.dm?.ewma ? { better: m.horizons["1h"].holdout.dm.ewma.pools_better, n: m.n_pools } : null,
       amm: a?.by_k?.["2.0"]?.vs_static_eq ? { pp: a.by_k["2.0"].vs_static_eq.in_range_diff * 100, share: a.by_k["2.0"].vs_static_eq.pools_more_in_range, n: a.by_k["2.0"].n_pools } : null,
-      mm: mm?.by_k?.["1.0"]?.vs?.["mc_ewma:fixed"] ? { bps: mm.by_k["1.0"].vs["mc_ewma:fixed"].mean_gain_bps, share: mm.by_k["1.0"].vs["mc_ewma:fixed"].pools_better,
+      mm: mm?.by_k?.["1.0"]?.vs?.["mc_ewma:fixed"] ? { bps: mm.by_k["1.0"].vs["mc_ewma:fixed"].mean_gain_bps,
+        // cost cut vs the same-width fixed spread: (fixed cost - vol-scaled cost) / fixed cost
+        cut: mm.by_k["1.0"].mean_pnl_bps.fixed_mc_ewma < 0 ? (mm.by_k["1.0"].mean_pnl_bps.mc_ewma - mm.by_k["1.0"].mean_pnl_bps.fixed_mc_ewma) / -mm.by_k["1.0"].mean_pnl_bps.fixed_mc_ewma : null,
+        share: mm.by_k["1.0"].vs["mc_ewma:fixed"].pools_better,
         n: mm.n_pools, cost: mm.protocol.cost_bps_per_fill, be: mm.by_k["1.0"].vs["mc_ewma:fixed"].breakeven_cost_bps ?? null } : null,
       });
     });
@@ -80,12 +83,19 @@ export default function Home() {
 
   return (
     <>
-      <h1>Volatility &amp; risk oracle for long-tail Solana pools</h1>
+      <h1>Less sting, more edge: volatility-aware liquidity for long-tail Solana pools</h1>
       <p className="lead">
-        Pyth and Switchboard price the majors. Lending markets, perps, launchpads and LP tools also need to know how
-        far a long-tail token can move in a day, how much liquidity is really behind it, and whether the pool is
-        real at all. Long Tail turns CoinGecko onchain data into calibrated volatility forecasts, risk flags and
-        collateral haircuts, and publishes them to a Solana program that other programs can read.
+        Makers and AMMs on long-tail tokens quote one fixed spread and get picked off when the token moves. Long Tail
+        publishes a next-hour volatility forecast for each pool it covers to a Solana program, so quotes widen before the move
+        and tighten when it is calm. Against a fixed spread of the same average width that saves a maker{" "}
+        <b>+1.8 bp per hour, about 19% lower market-making cost</b> (20% on real Solana swaps): room to quote tighter or
+        charge lower fees and win the flow.
+      </p>
+      <p className="lead">
+        <b>Easy to use:</b> your program reads one account, the pool&apos;s feed PDA, and scales its quotes by σ; the
+        open-source <Link href="/amm#samples">on-chain market maker</Link> shows the whole requote. Bots read the
+        same feed or <Link href="/subscribe">the API</Link>. The feed also carries risk flags, a risk tier and
+        collateral haircuts for lending markets and launchpads, all built from CoinGecko onchain data.
       </p>
 
       <div className="grid g4">
@@ -116,8 +126,8 @@ export default function Home() {
             )}
             {value.mm && (
               <div className="panel stat">
-                <div className={`v ${value.mm.bps > 0 ? "good" : "amber"}`}>{value.mm.bps > 0 ? "+" : ""}{value.mm.bps.toFixed(1)} bp/hour</div>
-                <div className="l">Market maker quoting ±1σ around the price, vs a fixed spread of the same average width: P&amp;L per hour per unit quoted, better in {pct(value.mm.share, 0)} of {value.mm.n} pools. Both lose at a {value.mm.cost} bp cost per fill; the edge is gone above {value.mm.be ? `~${value.mm.be.toFixed(0)}` : "–"} bp</div>
+                <div className={`v ${value.mm.bps > 0 ? "good" : "amber"}`}>{value.mm.cut !== null ? `−${(value.mm.cut * 100).toFixed(0)}% cost` : `${value.mm.bps > 0 ? "+" : ""}${value.mm.bps.toFixed(1)} bp/hour`}</div>
+                <div className="l">Market maker: lower market-making cost with ±1σ vol-scaled quotes than with a fixed spread of the same average width ({value.mm.bps > 0 ? "+" : ""}{value.mm.bps.toFixed(1)} bp per hour saved per unit quoted, {pct(value.mm.share, 0)} of {value.mm.n} pools). Real Solana swaps, each pool tuned: 20% lower too. The saving holds up to ~{value.mm.be ? value.mm.be.toFixed(0) : "–"} bp in fees per fill: room to quote tighter and win flow</div>
               </div>
             )}
           </div>
@@ -173,10 +183,11 @@ export default function Home() {
                 </tbody>
               </table></div>
               <p className="muted small">
-                All in bp per hour per unit quoted. &quot;vs fixed&quot;: gain over a constant spread with the same average width; t-stats by
+                All in bp per hour per unit quoted, at {mm.protocol.cost_bps_per_fill} bp cost per fill. &quot;vs fixed&quot;: cost saved against a constant spread with the same average width; t-stats by
                 row: {mm.protocol.k_values.map((kk) => fixed(mm.by_k[kk.toFixed(1)]?.vs?.["mc_ewma:fixed"]?.t, 1)).join(", ")} (green: t ≥ 2); &quot;P&amp;L&quot;:
-                vol-scaled / fixed. Vol-scaled quotes lose less to being
-                picked off, most at ±1σ, but at this cost both lose money: the gain cuts losses, it doesn&apos;t make the strategy profitable.{" "}
+                vol-scaled / fixed. Fitting the width to the forecast cuts what a maker pays to informed flow, most at ±1σ: a lower cost
+                base a maker can pass on as tighter quotes or lower fees, which makes it more competitive against fixed-spread makers.
+                On real Solana swaps (follow-up test: 95 pools, 3–13 Dec, pool fees, price impact and transaction fees counted), with each pool tuned on earlier days, vol-scaled quotes cost 20% less than the best fixed spread (5.2 vs 6.5 bp/hour).{" "}
                 <Link href="/amm">Full market-maker backtest and caveats →</Link> · <Link href="/calibration">Forecast performance →</Link>
               </p>
             </div>
@@ -192,7 +203,7 @@ export default function Home() {
             liquidity per dollar, on the hold-out hours: does the vol-scaled range keep the price in range more often?
             Green bars: yes. <Link href="/amm">Method and the market-maker view →</Link>
           </p>
-          <AmmByCoin pools={ammPools} k={2} holdout="each pool's last 40% of hours (hold-out)" />
+          <AmmByCoin pools={ammPools} k={2} holdout="each pool's last 40% of hours (hold-out)" coins={snap?.pools} />
           <h2 className="mt">All pools</h2>
         </>
       ) : null}

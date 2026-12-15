@@ -2,7 +2,8 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { fixed, pct } from "@/lib/format";
+import { fixed, pct, price, usd } from "@/lib/format";
+import type { PoolRec } from "@/lib/types";
 
 /** One pool's hold-out backtest at one k (engine/longtail/amm.py, amm.json by_k[k].pools). */
 export type AmmPoolRow = {
@@ -30,7 +31,7 @@ export function rows(pools: AmmPoolRow[]): Row[] {
 }
 
 /** Per-coin benefit of the vol-scaled range over a static range with the same liquidity per dollar. */
-export default function AmmByCoin({ pools, k, holdout = "same hold-out as the table above" }: { pools: AmmPoolRow[]; k: number; holdout?: string }) {
+export default function AmmByCoin({ pools, k, holdout = "same hold-out as the table above", coins }: { pools: AmmPoolRow[]; k: number; holdout?: string; coins?: PoolRec[] }) {
   const [metric, setMetric] = useState<Metric>("dIn");
   const [all, setAll] = useState(false);
   const data = useMemo(() => rows(pools).sort((a, b) => b[metric] - a[metric]), [pools, metric]);
@@ -40,6 +41,7 @@ export default function AmmByCoin({ pools, k, holdout = "same hold-out as the ta
   const shown = all ? data : [...data.slice(0, 6), ...data.slice(-4)];
   const m = METRICS[metric];
   const sgn = (v: number, d = 1) => (v > 0 ? "+" : "") + fixed(v, d);
+  const byPool = new Map((coins ?? []).map((c) => [c.pool, c]));
 
   return (
     <div className="panel">
@@ -60,15 +62,16 @@ export default function AmmByCoin({ pools, k, holdout = "same hold-out as the ta
             <XAxis dataKey="symbol" tick={false} stroke="#8b98a9" height={6} />
             <YAxis stroke="#8b98a9" fontSize={11} width={40} tickFormatter={(v) => `${v}${m.unit === "%" ? "%" : ""}`} />
             <ReferenceLine y={0} stroke="#8b98a9" />
-            <Tooltip cursor={{ fill: "rgba(139,152,169,0.12)" }} contentStyle={{ background: "#121821", border: "1px solid #232d3b" }}
-              formatter={(v) => [`${sgn(Number(v), 2)} ${m.unit}`, m.label]} />
+            <Tooltip cursor={{ fill: "rgba(139,152,169,0.12)" }} allowEscapeViewBox={{ x: false, y: true }}
+              content={({ active, payload }) => (active && payload?.length
+                ? <CoinTip r={payload[0].payload as Row} c={byPool.get((payload[0].payload as Row).pool)} k={k} sgn={sgn} /> : null)} />
             <Bar dataKey={metric} isAnimationActive={false}>
               {data.map((r) => <Cell key={r.pool} fill={r[metric] > 0 ? "#5ec8a0" : r[metric] < 0 ? "#e5534b" : "#8b98a9"} />)}
             </Bar>
           </BarChart>
         </ResponsiveContainer>
       </div>
-      <p className="muted small">One bar per coin (one real pool each), sorted; tap a bar for the coin. k = {k}, {holdout}.</p>
+      <p className="muted small">One bar per coin (one real pool each), sorted; hover or tap a bar for the coin and what the vol-scaled range gains its AMM. k = {k}, {holdout}.</p>
       <div className="tablewrap">
         <table>
           <thead><tr><th>Coin</th><th className="num">in range</th><th className="num">Δ pp</th><th className="num">fees/$</th></tr></thead>
@@ -90,6 +93,32 @@ export default function AmmByCoin({ pools, k, holdout = "same hold-out as the ta
         in range; fees/$ = ratio of (share in range ÷ width), a proxy for fees per dollar. Each coin has only its own
         hold-out days, so single coins are noisy: read the spread, not any one bar.
       </p>
+    </div>
+  );
+}
+
+/** Hover card for one coin: market stats from the snapshot, then the vol-scaled range against the static one. */
+function CoinTip({ r, c, k, sgn }: { r: Row; c?: PoolRec; k: number; sgn: (v: number, d?: number) => string }) {
+  const tone = (v: number) => (v > 0 ? "good" : v < 0 ? "bad" : "");
+  const kv = (l: string, v: string, cls = "") => (
+    <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}><span className="muted">{l}</span><span className={cls}>{v}</span></div>
+  );
+  return (
+    <div className="panel small" style={{ margin: 0, padding: "8px 10px", minWidth: 200, maxWidth: 240, lineHeight: 1.5 }}>
+      <div style={{ fontWeight: 600 }}>{r.symbol}{c ? <span className="muted"> · {c.dex}{c.tier ? ` · tier ${c.tier}` : ""}</span> : null}</div>
+      {c ? (
+        <>
+          {kv("price", price(c.price_usd))}
+          {kv("liquidity", usd(c.risk.reserve_usd))}
+          {kv("24h volume", usd(c.risk.volume_24h_usd))}
+          {kv("σ next 24h", pct(c.sigma["24h"]))}
+        </>
+      ) : null}
+      <div className="muted" style={{ marginTop: 6 }}>Vol-scaled range (±{k}σ) vs static</div>
+      {kv("avg width", `±${fixed(r.width * 100, 1)}%`)}
+      {kv("in range", `${pct(r.dyn)} vs ${pct(r.sta)}`)}
+      {kv("extra time in range", `${sgn(r.dIn)} pp`, tone(r.dIn))}
+      {kv("fees per $ edge", `${sgn(r.dEff)}%`, tone(r.dEff))}
     </div>
   );
 }

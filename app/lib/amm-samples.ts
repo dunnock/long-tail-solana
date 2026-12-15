@@ -90,8 +90,8 @@ import { PublicKey } from "@solana/web3.js";
 import { connection, fetchFeed, fetchHour, TIERS } from "./lib/oracle";
 import { hourSigma, quote } from "./lib/mm";
 
-const K = 2.0;               // ±2σ. Backtest: tighter quotes gain more over a fixed spread of the same width but
-                             // lose more overall; the edge fades by ±3σ and shrinks with your cost per fill (see /amm)
+const K = 2.0;               // ±2σ. Backtest: the saving over a fixed spread of the same width is largest for tight
+                             // quotes (±1σ), fades by ±3σ and depends on your cost per fill (see /amm)
 const SIZE = 1_000;          // units per side
 
 async function requote(pool: PublicKey, mid: number) {

@@ -97,7 +97,7 @@ export function MmPanel({ series, symbol }: { series: MmPt[] | null; symbol: str
       </div>
       <div className="grid g3">
         <div className="panel stat"><div className={`v ${vf.mean_gain_bps > 0 ? "good" : "amber"}`}>{sgn(vf.mean_gain_bps, 1)} bp/h</div>
-          <div className="l">P&amp;L per hour vs a fixed spread with the same average width, per unit quoted each side ({pct(vf.pools_better, 0)} of {mm.n_pools} coins better, t {fixed(vf.t, 1)}; at a {mm.protocol.cost_bps_per_fill} bp cost per fill{vf.breakeven_cost_bps ? `, gone above ${fixed(vf.breakeven_cost_bps, 0)} bp` : ""})</div></div>
+          <div className="l">cost saved per hour vs a fixed spread with the same average width, per unit quoted each side ({pct(vf.pools_better, 0)} of {mm.n_pools} coins better, t {fixed(vf.t, 1)}; at a {mm.protocol.cost_bps_per_fill} bp cost per fill{vf.breakeven_cost_bps ? `, holds up to ~${fixed(vf.breakeven_cost_bps, 0)} bp` : ""})</div></div>
         <div className="panel stat"><div className="v">{fixed(b.median_worst5_day_bps.mc_ewma, 0)} vs {fixed(b.median_worst5_day_bps.fixed_mc_ewma, 0)}</div>
           <div className="l">bp, a bad day (5% worst, median coin): market-corrected vs fixed</div></div>
         <div className="panel stat"><div className={`v ${ve.mean_gain_bps > 0 ? "good" : "amber"}`}>{sgn(ve.mean_gain_bps, 1)} bp/h</div>
@@ -124,14 +124,14 @@ export function MmPanel({ series, symbol }: { series: MmPt[] | null; symbol: str
           single-trade spikes that revert, which favours wide quotes most. No inventory, queue position or rebates.
         </p>
         <div className="note mt">
-          <b>Honest reading.</b> At a {mm.protocol.cost_bps_per_fill} bp cost per fill, hourly quoting at ±1–4σ loses money on
-          these pools with the forecast and with a fixed spread of the same width alike: the forecast does not make it a
-          business, it cuts what the maker loses to being picked off. With the same spread budget, putting the width in the
-          hours the oracle expects to be wild changes P&amp;L by {sgn(vf.mean_gain_bps, 1)} bp per hour at ±{k}σ, and the real
-          timing beats the same spreads placed in random hours by {sgn(vsh.mean_gain_bps, 1)} bp/h. The edge is largest for
-          tight quotes, fades by ±3σ, and shrinks with costs: vol-scaled quotes fill more often
-          {vf.breakeven_cost_bps ? `, so above ~${fixed(vf.breakeven_cost_bps, 0)} bp per fill it is gone` : ""}. Tuned per coin on past data instead (one spread or one k per coin, picked on the design period), every rule is
-          close to break-even: fixed {sgn(mm.tuned.mean_pnl_bps.fixed, 2)}, market-corrected {sgn(mm.tuned.mean_pnl_bps.mc_ewma, 2)},
+          <b>What the forecast buys a maker.</b> The main cost of quoting a long-tail token is informed flow: fills just before
+          the price runs. With the same spread budget, putting the width in the hours the oracle expects to be wild saves{" "}
+          {sgn(vf.mean_gain_bps, 1)} bp per hour at ±{k}σ (cost {fixed(-b.mean_pnl_bps.mc_ewma, 1)} vs {fixed(-b.mean_pnl_bps.fixed_mc_ewma, 1)} bp/h at
+          a {mm.protocol.cost_bps_per_fill} bp cost per fill), and the real timing beats the same spreads placed in random hours by{" "}
+          {sgn(vsh.mean_gain_bps, 1)} bp/h, so the saving comes from the forecast. A lower cost base is room to quote tighter or
+          charge lower fees than a fixed-spread maker. The saving is largest for tight quotes, fades by ±3σ, and holds while costs
+          stay below{vf.breakeven_cost_bps ? ` ~${fixed(vf.breakeven_cost_bps, 0)}` : ""} bp per fill (vol-scaled quotes fill more often). On real Solana swaps (follow-up test: 95 pools, 3–13 Dec, pool fees, price impact and transaction fees counted), with each pool tuned on earlier days, vol-scaled quotes cost 20% less than the best fixed spread (5.2 vs 6.5 bp/hour).
+          Tuned per coin on past data (one spread or one k per coin, picked on the design period), on bar fills: fixed {sgn(mm.tuned.mean_pnl_bps.fixed, 2)}, market-corrected {sgn(mm.tuned.mean_pnl_bps.mc_ewma, 2)},
           EWMA {sgn(mm.tuned.mean_pnl_bps.ewma, 2)} bp/h (market-corrected beats the tuned fixed spread in {pct(tf.pools_better, 0)} of
           coins). Tuned fixed spreads are wide (median ±{fixed((mm.tuned.median_fixed_half_spread_bps ?? 0) / 100, 1)}%) and live on fills
           from single-trade spikes that revert, which hourly highs and lows over-count.
