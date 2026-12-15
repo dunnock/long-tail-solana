@@ -254,7 +254,7 @@ function LiveButton({ pool, active, connected, busy, onClick, err }: { pool: str
     );
   return (
     <div>
-      {!connected ? <span className="muted">Connect a wallet first.</span>
+      {!connected ? <Link href="/subscribe#wallet">Connect a wallet on the Subscribe page →</Link>
         : !active ? <span className="muted">No active subscription. <Link href="/subscribe">Subscribe →</Link></span>
           : <button className="btn" disabled={busy} onClick={onClick}>{busy ? "Computing…" : "Sign & recompute now"}</button>}
       {err && <div className="bad small" style={{ marginTop: 8 }}>{err}</div>}

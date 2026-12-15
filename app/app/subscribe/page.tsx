@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { LAMPORTS_PER_SOL, Transaction } from "@solana/web3.js";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { fetchConfig, subscribeIx, subPda, configPda, type ConfigAcc } from "@/lib/oracle";
@@ -7,6 +8,11 @@ import { CLUSTER, explorer, PROGRAM_ID } from "@/lib/config";
 import { useSubscription } from "@/components/useSubscription";
 import SubscriptionLookup from "@/components/SubscriptionLookup";
 import { asset, STATIC } from "@/lib/base";
+
+const WalletMultiButton = dynamic(
+  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
+  { ssr: false },
+);
 
 export default function Subscribe() {
   const { connection } = useConnection();
@@ -66,8 +72,11 @@ export default function Subscribe() {
       </p>
 
       <div className="grid g2">
-        <div className="panel">
-          <h3>Your subscription ({CLUSTER})</h3>
+        <div className="panel" id="wallet" style={{ scrollMarginTop: 76 }}>
+          <div className="row-flex" style={{ justifyContent: "space-between" }}>
+            <h3>Your subscription ({CLUSTER})</h3>
+            <WalletMultiButton />
+          </div>
           {!publicKey && <p className="muted">
             Connect a wallet to subscribe or extend on {CLUSTER}. To view an address or check a subscription, use the public lookup below.
           </p>}
@@ -121,13 +130,34 @@ export default function Subscribe() {
 
       <SubscriptionLookup />
 
+      <details className="panel mt">
+        <summary>Subscribe from the terminal with a Solana CLI keypair</summary>
+        <p className="muted small">
+          From this repository, use the subscription helper with your existing Solana CLI keypair.
+          The payer needs devnet SOL for the subscription, transaction fees and account creation.
+          No browser wallet connection is required.
+        </p>
+        <pre className="code">{`cd app
+DAYS=7 \\
+KEYPAIR="$HOME/.config/solana/id.json" \\
+NEXT_PUBLIC_RPC_URL=https://api.devnet.solana.com \\
+npm run subscribe`}</pre>
+        <p className="muted small">
+          This sends the program&apos;s <code>subscribe(7)</code> instruction and prints the transaction signature
+          and expiry. It uses the project helper, not <code>solana transfer</code>; a plain transfer does not activate access.
+        </p>
+      </details>
+
       <div className="panel mt">
         <h3>What a subscription unlocks</h3>
         <ul className="muted" style={{ lineHeight: 1.7, marginTop: 0 }}>
           <li><b>Free:</b> the published snapshot (this site), the onchain VolFeed accounts (any program can read them), the calibration report.</li>
           <li><b>Subscribers:</b> volatility-scaled AMM ranges for published, fresh pool feeds, plus live recompute for <i>any</i> supported Solana pool address over the API from fresh CoinGecko data. Access is for the purchased duration, with no per-feed subscription.</li>
         </ul>
-        {STATIC && <p className="muted small">This GitHub Pages site serves the published snapshot. The subscribers&apos; live recompute API requires the server deployment.</p>}
+        {STATIC && <p className="muted small">
+          Subscribing, renewing and checking status work directly from this static site through your wallet and Solana.
+          Only the subscribers&apos; live recompute API requires the server deployment; GitHub Pages serves the published snapshot.
+        </p>}
         <h3 className="mt">API</h3>
         <pre className="code">{STATIC ? `# this static site: the published record for a tracked pool, as a file
 curl ${origin}${asset("/api/vol/<pool>.json")}

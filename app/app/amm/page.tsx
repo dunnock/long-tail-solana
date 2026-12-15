@@ -292,7 +292,7 @@ function LiveCheck({ pool, k }: { pool: string; k: number }) {
       <h3>Try the gate on devnet</h3>
       <p className="muted small" style={{ lineHeight: 1.55 }}>
         Signs a <code>vol_range</code> transaction for the selected pool with your wallet and simulates it with signature
-        verification (nothing is sent, no fee). {publicKey ? (active ? "Your wallet has a live subscription: expect a range." : "Your wallet has no live subscription: expect a refusal.") : "Connect a wallet first."}
+        verification (nothing is sent, no fee). {publicKey ? (active ? "Your wallet has a live subscription: expect a range." : "Your wallet has no live subscription: expect a refusal.") : <Link href="/subscribe#wallet">Connect a wallet on the Subscribe page →</Link>}
         {" "}Pools without an onchain feed are refused too (the publisher posts the top pools hourly).
       </p>
       <div className="row-flex">

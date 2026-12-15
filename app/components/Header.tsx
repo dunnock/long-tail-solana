@@ -1,12 +1,6 @@
 "use client";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-
-const WalletMultiButton = dynamic(
-  () => import("@solana/wallet-adapter-react-ui").then((m) => m.WalletMultiButton),
-  { ssr: false },
-);
 
 const LINKS = [
   ["/", "Risk feed"],
@@ -27,7 +21,7 @@ export default function Header() {
             <Link key={href} href={href} className={(path.replace(/\/$/, "") || "/") === href ? "on" : ""}>{label}</Link>
           ))}
         </nav>
-        <WalletMultiButton />
+        <Link href="/subscribe" className="mobile-subscribe">Subscribe</Link>
       </div>
     </header>
   );
