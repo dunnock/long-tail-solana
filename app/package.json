@@ -1,0 +1,42 @@
+{
+  "name": "long-tail-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "tsx --test lib/*.test.ts",
+    "init-oracle": "tsx scripts/init.ts",
+    "publish-feeds": "tsx scripts/publish.ts",
+    "api-client": "tsx scripts/api-client.ts",
+    "subscribe": "tsx scripts/subscribe.ts",
+    "amm-range": "tsx scripts/amm-range.ts",
+    "mm-quote": "tsx scripts/mm-quote.ts",
+    "build:pages": "bash scripts/build-pages.sh"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.2.2",
+    "@solana/wallet-adapter-base": "^0.9.28",
+    "@solana/wallet-adapter-react": "^0.15.40",
+    "@solana/wallet-adapter-react-ui": "^0.9.40",
+    "@solana/web3.js": "^1.99.0",
+    "bs58": "^6.0.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "^3.11.3",
+    "server-only": "^0.0.1",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5"
+  }
+}

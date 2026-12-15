@@ -1,0 +1,1265 @@
+{
+  "address": "HVoW5J54MRsQsEkEWHcT9NNcKREKLRWADNLAB6iMwUJt",
+  "metadata": {
+    "name": "vol_oracle",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Long Tail volatility + risk oracle: subscriptions and per-pool vol feeds"
+  },
+  "docs": [
+    "Long Tail: volatility and liquidity-risk feeds for long-tail Solana pools, computed",
+    "off-chain from CoinGecko onchain OHLCV and published here; SOL subscriptions for the API."
+  ],
+  "instructions": [
+    {
+      "name": "initialize",
+      "discriminator": [
+        175,
+        175,
+        109,
+        31,
+        13,
+        152,
+        155,
+        237
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "program_data",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  245,
+                  27,
+                  213,
+                  39,
+                  174,
+                  188,
+                  94,
+                  111,
+                  40,
+                  241,
+                  201,
+                  101,
+                  250,
+                  239,
+                  120,
+                  234,
+                  110,
+                  141,
+                  113,
+                  152,
+                  80,
+                  106,
+                  172,
+                  225,
+                  138,
+                  92,
+                  140,
+                  246,
+                  123,
+                  151,
+                  234,
+                  105
+                ]
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                2,
+                168,
+                246,
+                145,
+                78,
+                136,
+                161,
+                176,
+                226,
+                16,
+                21,
+                62,
+                247,
+                99,
+                174,
+                43,
+                0,
+                194,
+                185,
+                61,
+                22,
+                193,
+                36,
+                210,
+                192,
+                83,
+                122,
+                16,
+                4,
+                128,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "price_per_day",
+          "type": "u64"
+        },
+        {
+          "name": "publisher",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "publish",
+      "discriminator": [
+        129,
+        177,
+        182,
+        160,
+        184,
+        224,
+        219,
+        5
+      ],
+      "accounts": [
+        {
+          "name": "publisher",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "values",
+          "type": {
+            "defined": {
+              "name": "FeedValues"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "publish_hour",
+      "docs": [
+        "Next-hour sigma, EWMA and market-corrected EWMA in one call (HourFeed, seeds [b\"hour\", pool])."
+      ],
+      "discriminator": [
+        203,
+        129,
+        69,
+        97,
+        36,
+        106,
+        46,
+        25
+      ],
+      "accounts": [
+        {
+          "name": "publisher",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "hour",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  104,
+                  111,
+                  117,
+                  114
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "values",
+          "type": {
+            "defined": {
+              "name": "HourValues"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "quote",
+      "discriminator": [
+        149,
+        42,
+        109,
+        247,
+        134,
+        146,
+        213,
+        123
+      ],
+      "accounts": [
+        {
+          "name": "feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "collateral_value",
+          "type": "u64"
+        }
+      ],
+      "returns": "u64"
+    },
+    {
+      "name": "set_config",
+      "discriminator": [
+        108,
+        158,
+        154,
+        175,
+        212,
+        98,
+        52,
+        66
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "price_per_day",
+          "type": "u64"
+        },
+        {
+          "name": "publisher",
+          "type": "pubkey"
+        }
+      ]
+    },
+    {
+      "name": "subscribe",
+      "discriminator": [
+        254,
+        28,
+        191,
+        138,
+        156,
+        179,
+        183,
+        53
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "subscription",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "days",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "subscribe_for",
+      "discriminator": [
+        196,
+        196,
+        169,
+        178,
+        246,
+        104,
+        171,
+        74
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "subscription",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "beneficiary"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "beneficiary",
+          "type": "pubkey"
+        },
+        {
+          "name": "days",
+          "type": "u16"
+        }
+      ]
+    },
+    {
+      "name": "vol_range",
+      "docs": [
+        "Subscriber-only: volatility-scaled liquidity range for an AMM (see VolRange)."
+      ],
+      "discriminator": [
+        24,
+        221,
+        155,
+        164,
+        225,
+        70,
+        13,
+        1
+      ],
+      "accounts": [
+        {
+          "name": "subscriber",
+          "signer": true
+        },
+        {
+          "name": "subscription",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  115,
+                  117,
+                  98
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "subscriber"
+              }
+            ]
+          }
+        },
+        {
+          "name": "feed",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "arg",
+                "path": "pool"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "pool",
+          "type": "pubkey"
+        },
+        {
+          "name": "params",
+          "type": {
+            "defined": {
+              "name": "RangeParams"
+            }
+          }
+        }
+      ],
+      "returns": {
+        "defined": {
+          "name": "VolRange"
+        }
+      }
+    },
+    {
+      "name": "withdraw",
+      "discriminator": [
+        183,
+        18,
+        70,
+        156,
+        148,
+        109,
+        161,
+        34
+      ],
+      "accounts": [
+        {
+          "name": "authority",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "config"
+          ]
+        },
+        {
+          "name": "config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Config",
+      "discriminator": [
+        155,
+        12,
+        170,
+        224,
+        30,
+        250,
+        204,
+        130
+      ]
+    },
+    {
+      "name": "HourFeed",
+      "discriminator": [
+        126,
+        143,
+        110,
+        112,
+        105,
+        245,
+        119,
+        145
+      ]
+    },
+    {
+      "name": "Subscription",
+      "discriminator": [
+        64,
+        7,
+        26,
+        135,
+        102,
+        132,
+        98,
+        33
+      ]
+    },
+    {
+      "name": "VolFeed",
+      "discriminator": [
+        103,
+        172,
+        33,
+        215,
+        159,
+        255,
+        192,
+        179
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "HourPublished",
+      "discriminator": [
+        18,
+        2,
+        214,
+        39,
+        94,
+        1,
+        100,
+        143
+      ]
+    },
+    {
+      "name": "Published",
+      "discriminator": [
+        209,
+        213,
+        222,
+        168,
+        97,
+        205,
+        86,
+        206
+      ]
+    },
+    {
+      "name": "Subscribed",
+      "discriminator": [
+        135,
+        59,
+        105,
+        76,
+        190,
+        236,
+        138,
+        228
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Only the config authority can do this"
+    },
+    {
+      "code": 6001,
+      "name": "NotPublisher",
+      "msg": "Only the configured publisher can publish feeds"
+    },
+    {
+      "code": 6002,
+      "name": "BadDays",
+      "msg": "Days must be between 1 and 366"
+    },
+    {
+      "code": 6003,
+      "name": "Overflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6004,
+      "name": "BadFeedValue",
+      "msg": "Bad feed value (haircut <= 10000 bps, tier <= 3; hour feed: both sigmas > 0, fitted_at not in the future)"
+    },
+    {
+      "code": 6005,
+      "name": "InsufficientFunds",
+      "msg": "Withdrawal would leave the treasury below rent exemption"
+    },
+    {
+      "code": 6006,
+      "name": "StaleFeed",
+      "msg": "Vol feed is stale"
+    },
+    {
+      "code": 6007,
+      "name": "TierD",
+      "msg": "Pool is tier D: not accepted as collateral"
+    },
+    {
+      "code": 6008,
+      "name": "WrongFeed",
+      "msg": "Feed account does not match the pool"
+    },
+    {
+      "code": 6009,
+      "name": "SubscriptionExpired",
+      "msg": "No active subscription for this signer"
+    },
+    {
+      "code": 6010,
+      "name": "BadRangeParams",
+      "msg": "Range params: horizon 0..=2, k_x100 > 0, tick_spacing > 0, min <= max"
+    }
+  ],
+  "types": [
+    {
+      "name": "Config",
+      "docs": [
+        "Global settings; also holds the subscription payments (the treasury)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "authority",
+            "type": "pubkey"
+          },
+          {
+            "name": "publisher",
+            "type": "pubkey"
+          },
+          {
+            "name": "price_per_day",
+            "type": "u64"
+          },
+          {
+            "name": "total_days_sold",
+            "type": "u64"
+          },
+          {
+            "name": "feeds",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "FeedValues",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "base_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_7d_bps",
+            "type": "u32"
+          },
+          {
+            "name": "haircut_bps",
+            "type": "u16"
+          },
+          {
+            "name": "k99_x100",
+            "type": "u16"
+          },
+          {
+            "name": "tier",
+            "type": "u8"
+          },
+          {
+            "name": "model",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u16"
+          },
+          {
+            "name": "reserve_usd",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HourFeed",
+      "docs": [
+        "Next-hour volatility, published in one call: the EWMA forecast and the market-corrected EWMA",
+        "(EWMA x a correction from BTC's and SOL's current vol, engine/longtail/mcewma.py).",
+        "Seeds [b\"hour\", pool]. Published only while at least one subscription is active.",
+        "Sigmas are in basis points of price over the next hour."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "ewma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "mc_ewma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "fitted_at",
+            "docs": [
+              "when the market-correction coefficients were fitted (unix s)"
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "updates",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HourPublished",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "ewma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "mc_ewma_1h_bps",
+            "type": "u32"
+          }
+        ]
+      }
+    },
+    {
+      "name": "HourValues",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "ewma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "mc_ewma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "fitted_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Published",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "haircut_bps",
+            "type": "u16"
+          },
+          {
+            "name": "tier",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RangeParams",
+      "docs": [
+        "Parameters of `vol_range`: half-width = k * sigma(horizon), clamped to [min, max] bps."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "horizon",
+            "docs": [
+              "0 = 1h, 1 = 24h, 2 = 7d: match it to how often the AMM re-centres its range"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "k_x100",
+            "docs": [
+              "multiplier x100 (200 = 2.00 sigma)"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "min_half_width_bps",
+            "type": "u32"
+          },
+          {
+            "name": "max_half_width_bps",
+            "type": "u32"
+          },
+          {
+            "name": "tick_spacing",
+            "docs": [
+              "the CLMM's tick spacing; the tick half-width is rounded up to a multiple of it"
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Subscribed",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "days",
+            "type": "u16"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Subscription",
+      "docs": [
+        "One per wallet: seeds [b\"sub\", user]. Anyone can check `expires_at` onchain."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "total_paid",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VolFeed",
+      "docs": [
+        "Risk numbers per pool: seeds [b\"feed\", pool]. Sigmas are in basis points of price",
+        "over the horizon (not annualised)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "sigma_1h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_24h_bps",
+            "type": "u32"
+          },
+          {
+            "name": "sigma_7d_bps",
+            "type": "u32"
+          },
+          {
+            "name": "haircut_bps",
+            "docs": [
+              "collateral haircut for a 24h liquidation horizon at the reference size"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "k99_x100",
+            "docs": [
+              "out-of-sample 99% |z| multiplier x100"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "tier",
+            "docs": [
+              "0 = A .. 3 = D"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "model",
+            "docs": [
+              "0 = ewma, 1 = close-to-close, 2 = parkinson, 3 = garman-klass"
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "docs": [
+              "risk flag bits, see engine/longtail/risk.py FLAG_BITS"
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "reserve_usd",
+            "type": "u64"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          },
+          {
+            "name": "updates",
+            "type": "u32"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VolRange",
+      "docs": [
+        "Returned by `vol_range`. The range is symmetric in log price:",
+        "[P * e^-w, P * e^+w] with w = half_width_bps / 10_000, i.e. current tick -/+ tick_half_width."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "half_width_bps",
+            "type": "u32"
+          },
+          {
+            "name": "tick_half_width",
+            "type": "i32"
+          },
+          {
+            "name": "sigma_bps",
+            "type": "u32"
+          },
+          {
+            "name": "tier",
+            "type": "u8"
+          },
+          {
+            "name": "flags",
+            "type": "u16"
+          },
+          {
+            "name": "updated_at",
+            "type": "i64"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "CONFIG_SEED",
+      "type": "bytes",
+      "value": "[99, 111, 110, 102, 105, 103]"
+    },
+    {
+      "name": "FEED_SEED",
+      "type": "bytes",
+      "value": "[102, 101, 101, 100]"
+    },
+    {
+      "name": "HOUR_SEED",
+      "type": "bytes",
+      "value": "[104, 111, 117, 114]"
+    },
+    {
+      "name": "SUB_SEED",
+      "type": "bytes",
+      "value": "[115, 117, 98]"
+    }
+  ]
+}
