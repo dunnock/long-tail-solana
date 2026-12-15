@@ -83,20 +83,16 @@ export default function Home() {
 
   return (
     <>
-      <h1>Less sting, more edge: volatility-aware liquidity for long-tail Solana pools</h1>
-      <p className="lead">
-        Makers and AMMs on long-tail tokens quote one fixed spread and get picked off when the token moves. Long Tail
-        publishes a next-hour volatility forecast for each pool it covers to a Solana program, so quotes widen before the move
-        and tighten when it is calm. Against a fixed spread of the same average width that saves a maker{" "}
-        <b>+1.8 bp per hour, about 19% lower market-making cost</b> (20% on real Solana swaps): room to quote tighter or
-        charge lower fees and win the flow.
+      <h1>Less sting. More edge.</h1>
+      <p className="lead" style={{ marginBottom: 10 }}>
+        On-chain volatility forecasts for long-tail Solana pools let a maker quote by σ: about{" "}
+        <b>19% lower market-making cost</b> than a fixed spread of the same width (+1.8 bp/hour; 20% on real Solana
+        swaps). Room to quote tighter or charge lower fees, and win the flow.
       </p>
-      <p className="lead">
-        <b>Easy to use:</b> your program reads one account, the pool&apos;s feed PDA, and scales its quotes by σ; the
-        open-source <Link href="/amm#samples">on-chain market maker</Link> shows the whole requote. Bots read the
-        same feed or <Link href="/subscribe">the API</Link>. The feed also carries risk flags, a risk tier and
-        collateral haircuts for lending markets and launchpads, all built from CoinGecko onchain data.
-      </p>
+      <div className="filters" style={{ marginTop: 0 }}>
+        <a className="btn" href="#how-to-use">How to use ↓</a>
+        <a className="btn ghost" href="#maker">How it works ↓</a>
+      </div>
 
       <div className="grid g4">
         <div className="panel stat"><div className="v">{stats?.n ?? "…"}</div><div className="l">pools tracked (older than 45 days, reserve ≥ $100k, plus curated)</div></div>
@@ -137,7 +133,7 @@ export default function Home() {
 
       {demo && (
         <>
-          <h2 className="mt">How a market maker uses it</h2>
+          <h2 className="mt" id="maker" style={{ scrollMarginTop: 72 }}>How a market maker uses it</h2>
           <p className="lead">
             Every hour the maker quotes bid and ask around the price at ±k·σ, where σ is the oracle&apos;s next-hour forecast.
             Calm hours get tight quotes, wild hours wide ones. A fixed spread with the same average width is wide when it
@@ -153,7 +149,11 @@ export default function Home() {
                 note="This is one fixed example day, not live data and not updated." />
             </div>
             <div className="panel">
-              <h3>On-chain market maker (Solana program, Rust)</h3>
+              <h3 id="how-to-use" style={{ scrollMarginTop: 72 }}>How to use: on-chain market maker (Solana program, Rust)</h3>
+              <p className="muted small" style={{ marginTop: 0 }}>
+                Read one account, the pool&apos;s feed PDA, and scale your quotes by σ. Off-chain bots read the same feed
+                or the <Link href="/subscribe">API →</Link>
+              </p>
               <pre className="code" style={{ maxHeight: 360, overflow: "auto" }}>{RUST_MM}</pre>
               <p className="muted small">
                 <code>program/programs/example_mm</code>: reads the oracle&apos;s next-hour σ on-chain and stores bid and ask; it pulls
