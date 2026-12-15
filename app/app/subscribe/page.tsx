@@ -5,6 +5,7 @@ import { useConnection, useWallet } from "@solana/wallet-adapter-react";
 import { fetchConfig, subscribeIx, subPda, configPda, type ConfigAcc } from "@/lib/oracle";
 import { CLUSTER, explorer, PROGRAM_ID } from "@/lib/config";
 import { useSubscription } from "@/components/useSubscription";
+import SubscriptionLookup from "@/components/SubscriptionLookup";
 import { asset, STATIC } from "@/lib/base";
 
 export default function Subscribe() {
@@ -59,16 +60,17 @@ export default function Subscribe() {
     <>
       <h1>Subscribe with SOL</h1>
       <p className="lead">
-        A subscription is an account on Solana, not a row in our database: <code>subscribe(days)</code> moves
-        days × price into the program&apos;s treasury PDA and writes <code>expires_at</code> into your
-        <code> Subscription</code> PDA (seeds <code>[&quot;sub&quot;, wallet]</code>). The API checks that account
-        on every request, and anyone can verify it. No custody by a bot, no payment matching.
+        One subscription covers all supported feeds for your wallet or AMM for the number of days purchased.
+        The Subscribe button requests a signed transaction that pays and activates access together.
+        Sending SOL directly to the treasury does not activate a subscription.
       </p>
 
       <div className="grid g2">
         <div className="panel">
-          <h3>Your subscription (devnet)</h3>
-          {!publicKey && <p className="muted">Connect a wallet (set it to devnet; get devnet SOL from faucet.solana.com).</p>}
+          <h3>Your subscription ({CLUSTER})</h3>
+          {!publicKey && <p className="muted">
+            Connect a wallet to subscribe or extend on {CLUSTER}. To view an address or check a subscription, use the public lookup below.
+          </p>}
           {publicKey && (
             <>
               <div className="kv">
@@ -104,10 +106,11 @@ export default function Subscribe() {
           {cfg === undefined && !cfgReadFailed && <p className="small muted" role="status">Checking configuration on {CLUSTER}…</p>}
         </div>
         <div className="panel">
-          <h3>Program</h3>
+          <h3>Subscription program</h3>
+          <p className="muted small">These public addresses are visible without connecting a wallet.</p>
           <div className="kv">
-            <span className="k">Program</span><span className="v"><a href={explorer("address", PROGRAM_ID)} target="_blank" rel="noreferrer">{PROGRAM_ID.slice(0, 12)}…</a></span>
-            <span className="k">Treasury (config PDA)</span><span className="v"><a href={explorer("address", configPda().toBase58())} target="_blank" rel="noreferrer">{configPda().toBase58().slice(0, 12)}…</a></span>
+            <span className="k">Program</span><span className="v"><a href={explorer("address", PROGRAM_ID)} target="_blank" rel="noreferrer">{PROGRAM_ID}</a></span>
+            <span className="k">Treasury (config PDA)</span><span className="v"><a href={explorer("address", configPda().toBase58())} target="_blank" rel="noreferrer">{configPda().toBase58()}</a></span>
             <span className="k">Price</span><span className="v">{cfg ? `${cfg.pricePerDay / LAMPORTS_PER_SOL} SOL / day` : "–"}</span>
             <span className="k">Days sold</span><span className="v">{cfg?.totalDaysSold ?? "–"}</span>
             <span className="k">Treasury balance</span><span className="v">{cfg ? `${(cfg.lamports / LAMPORTS_PER_SOL).toFixed(4)} SOL` : "–"}</span>
@@ -116,12 +119,15 @@ export default function Subscribe() {
         </div>
       </div>
 
+      <SubscriptionLookup />
+
       <div className="panel mt">
         <h3>What a subscription unlocks</h3>
         <ul className="muted" style={{ lineHeight: 1.7, marginTop: 0 }}>
           <li><b>Free:</b> the published snapshot (this site), the onchain VolFeed accounts (any program can read them), the calibration report.</li>
-          <li><b>Subscribers:</b> live recompute for <i>any</i> Solana pool address over the API, from fresh CoinGecko data (pools outside the published universe included).</li>
+          <li><b>Subscribers:</b> volatility-scaled AMM ranges for published, fresh pool feeds, plus live recompute for <i>any</i> supported Solana pool address over the API from fresh CoinGecko data. Access is for the purchased duration, with no per-feed subscription.</li>
         </ul>
+        {STATIC && <p className="muted small">This GitHub Pages site serves the published snapshot. The subscribers&apos; live recompute API requires the server deployment.</p>}
         <h3 className="mt">API</h3>
         <pre className="code">{STATIC ? `# this static site: the published record for a tracked pool, as a file
 curl ${origin}${asset("/api/vol/<pool>.json")}
